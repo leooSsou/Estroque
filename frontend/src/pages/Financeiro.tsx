@@ -351,15 +351,25 @@ export const Financeiro: React.FC = () => {
                         </td>
                         <td className="py-3.5 px-4 text-center whitespace-nowrap">
                           {l.status_pagamento === 'PENDENTE' ? (
-                            <button
-                              type="button"
-                              onClick={() => handleQuitarLancamento(l)}
-                              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-md shadow-emerald-600/20 active:scale-95 transition-all cursor-pointer"
-                              title="Quitar lançamento e marcar como PAGO"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>{l.tipo === 'RECEITA' ? 'Dar Baixa (Receber)' : 'Dar Baixa (Pagar)'}</span>
-                            </button>
+                            l.tipo === 'RECEITA' && l.categoria === 'Venda de Produtos' ? (
+                              <span
+                                className="text-xs font-semibold text-amber-300/90 inline-flex items-center gap-1"
+                                title="Recebimento de crediário deve ser registrado na tela de Contatos para atualizar o saldo devedor"
+                              >
+                                <Clock className="w-3.5 h-3.5 text-amber-400" />
+                                Receber em Contatos
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleQuitarLancamento(l)}
+                                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-md shadow-emerald-600/20 active:scale-95 transition-all cursor-pointer"
+                                title="Quitar lançamento e marcar como PAGO"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>{l.tipo === 'RECEITA' ? 'Dar Baixa (Receber)' : 'Dar Baixa (Pagar)'}</span>
+                              </button>
+                            )
                           ) : (
                             <span className="text-xs font-semibold text-emerald-400/80 inline-flex items-center gap-1">
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
@@ -433,15 +443,25 @@ export const Financeiro: React.FC = () => {
 
                       <div>
                         {l.status_pagamento === 'PENDENTE' ? (
-                          <button
-                            type="button"
-                            onClick={() => handleQuitarLancamento(l)}
-                            className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-md shadow-emerald-600/20 active:scale-95 transition-all cursor-pointer"
-                            title="Quitar lançamento e marcar como PAGO"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Dar Baixa</span>
-                          </button>
+                          l.tipo === 'RECEITA' && l.categoria === 'Venda de Produtos' ? (
+                            <span
+                              className="text-xs font-semibold text-amber-300/90 inline-flex items-center gap-1"
+                              title="Recebimento de crediário deve ser registrado na tela de Contatos para atualizar o saldo devedor"
+                            >
+                              <Clock className="w-3.5 h-3.5 text-amber-400" />
+                              Receber em Contatos
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleQuitarLancamento(l)}
+                              className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-md shadow-emerald-600/20 active:scale-95 transition-all cursor-pointer"
+                              title="Quitar lançamento e marcar como PAGO"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>{l.tipo === 'RECEITA' ? 'Dar Baixa (Receber)' : 'Dar Baixa (Pagar)'}</span>
+                            </button>
+                          )
                         ) : (
                           <span className="text-xs font-semibold text-emerald-400/80 inline-flex items-center gap-1">
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />

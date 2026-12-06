@@ -482,3 +482,96 @@ def test_receber_crediario_abate_pendente_sem_duplicar_e_preserva_credito_loja(c
     assert sum(x["valor"] for x in pagos_cred_2) == 1000.0
 
 
+def test_receber_crediario_isola_por_cliente_suporta_multiloja_e_bloqueia_baixa_manual(client: TestClient) -> None:
+    token, _ = registrar_e_autenticar(client, "FinCredIsola")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    res_l1 = client.post("/lojas/", json={
+        "nome": "Loja Matriz Cred",
+        "cnpj": gerar_cnpj_valido(),
+        "endereco": "Rua Um, 10",
+    }, headers=headers)
+    assert res_l1.status_code == 201
+    loja1_id = res_l1.json()["id"]
+
+    res_l2 = client.post("/lojas/", json={
+        "nome": "Loja Filial Cred",
+        "cnpj": gerar_cnpj_valido(),
+        "endereco": "Rua Dois, 20",
+    }, headers=headers)
+    assert res_l2.status_code == 201
+    loja2_id = res_l2.json()["id"]
+
+    res_prod = client.post("/produtos/", json={
+        "nome": "Monitor 27",
+        "sku": f"MON-{uuid4().hex[:4]}",
+        "preco_custo": 400.0,
+        "preco_venda": 800.0,
+        "markup": 1.0,
+    }, headers=headers)
+    assert res_prod.status_code == 201
+    prod_id = res_prod.json()["id"]
+
+    client.post("/estoque/movimentar", json={
+        "loja_id": loja1_id,
+        "produto_id": prod_id,
+        "tipo": "ENTRADA",
+        "quantidade": 10,
+        "motivo": "Estoque inicial",
+    }, headers=headers)
+
+    res_cli_a = client.post("/clientes/", json={
+        "nome": "Cliente A",
+        "email": "clientea@cred.com",
+        "documento": "12345678909",
+        "limite_credito": 2000.0,
+    }, headers=headers)
+    assert res_cli_a.status_code == 201
+    cli_a_id = res_cli_a.json()["id"]
+
+    res_cli_b = client.post("/clientes/", json={
+        "nome": "Cliente B",
+        "email": "clienteb@cred.com",
+        "documento": "52998224725",
+        "limite_credito": 2000.0,
+    }, headers=headers)
+    assert res_cli_b.status_code == 201
+    cli_b_id = res_cli_b.json()["id"]
+
+    # Ambos compram R$ 800 no crediário na Loja 1
+    assert client.post("/vendas", json={
+        "loja_id": loja1_id,
+        "cliente_id": cli_a_id,
+        "forma_pagamento": "CREDIARIO",
+        "desconto": 0.0,
+        "itens": [{"produto_id": prod_id, "quantidade": 1}],
+    }, headers=headers).status_code == 201
+
+    assert client.post("/vendas", json={
+        "loja_id": loja1_id,
+        "cliente_id": cli_b_id,
+        "forma_pagamento": "CREDIARIO",
+        "desconto": 0.0,
+        "itens": [{"produto_id": prod_id, "quantidade": 1}],
+    }, headers=headers).status_code == 201
+
+    # Cliente B quita seu crediário na Loja 2 -> deve remover apenas o pendente do Cliente B na Loja 1
+    res_rec_b = client.post(f"/clientes/{cli_b_id}/receber-crediario", json={
+        "loja_id": loja2_id,
+        "valor": 800.0,
+    }, headers=headers)
+    assert res_rec_b.status_code == 200
+    assert res_rec_b.json()["saldo_devedor_crediario"] == 0.0
+
+    lancs_pos = client.get(f"/financeiro/lancamentos?loja_id={loja1_id}&tipo=RECEITA", headers=headers).json()
+    pendentes_l1 = [x for x in lancs_pos if x["status_pagamento"] == "PENDENTE"]
+    assert len(pendentes_l1) == 1
+    assert pendentes_l1[0]["cliente_id"] == cli_a_id
+    assert pendentes_l1[0]["valor"] == 800.0
+
+    # Baixa manual do pendente de crediário via /financeiro/lancamentos/{id}/pagar deve ser bloqueada (400)
+    res_quitar = client.patch(f"/financeiro/lancamentos/{pendentes_l1[0]['id']}/pagar", headers=headers)
+    assert res_quitar.status_code == 400
+    assert "recebimento do cliente" in res_quitar.json()["detail"]
+
+

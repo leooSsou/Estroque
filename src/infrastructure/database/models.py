@@ -288,6 +288,8 @@ class FinanceiroLancamentoModel(HasTenant, Base):
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     loja_id: Mapped[UUID] = mapped_column(ForeignKey("lojas.id", ondelete="RESTRICT"), nullable=False)
+    cliente_id: Mapped[UUID | None] = mapped_column(ForeignKey("clientes.id", ondelete="SET NULL"), nullable=True, index=True)
+    venda_id: Mapped[UUID | None] = mapped_column(ForeignKey("vendas.id", ondelete="SET NULL"), nullable=True, index=True)
     tipo: Mapped[str] = mapped_column(String(10), nullable=False)  # "RECEITA" ou "DESPESA"
     valor: Mapped[float] = mapped_column(Float, nullable=False)
     categoria: Mapped[str] = mapped_column(String(50), nullable=False)

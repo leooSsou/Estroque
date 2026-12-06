@@ -244,6 +244,8 @@ export interface FinanceiroLancamento {
   data_lancamento: string;
   data_pagamento?: string | null;
   tenant_id: string;
+  cliente_id?: string | null;
+  venda_id?: string | null;
   descricao?: string;
 }
 

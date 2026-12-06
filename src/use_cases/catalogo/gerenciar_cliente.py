@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID
 
 from src.domain.entities.cliente import Cliente
@@ -220,6 +220,7 @@ class ReceberCrediarioCliente:
             tenant_id=input_data.tenant_id,
             loja_id=input_data.loja_id,
             valor_abate=valor_recebido,
+            cliente_id=cliente.id,
         )
 
         lancamento = FinanceiroLancamento(
@@ -229,7 +230,8 @@ class ReceberCrediarioCliente:
             categoria="Recebimento de Crediário",
             status_pagamento="PAGO",
             tenant_id=input_data.tenant_id,
-            data_pagamento=datetime.utcnow(),
+            data_pagamento=datetime.now(timezone.utc),
+            cliente_id=cliente.id,
         )
         lancamento_salvo = self.financeiro_repo.salvar(lancamento)
 

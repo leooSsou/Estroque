@@ -577,6 +577,8 @@ class FinanceiroLancamentoResponse(BaseModel):
     data_lancamento: datetime
     data_pagamento: datetime | None = None
     tenant_id: UUID
+    cliente_id: UUID | None = None
+    venda_id: UUID | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

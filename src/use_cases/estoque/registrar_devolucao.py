@@ -18,6 +18,9 @@ from src.domain.repositories.financeiro_lancamento_repository import (
     FinanceiroLancamentoRepository,
 )
 from src.domain.repositories.venda_repository import VendaRepository
+from src.use_cases.financeiro.abate_crediario import (
+    abater_receitas_pendentes_crediario,
+)
 
 
 @dataclass(frozen=True)
@@ -192,6 +195,7 @@ class RegistrarDevolucao:
                 novo_saldo_devedor = max(
                     0.0, round(cliente.saldo_devedor_crediario - valor_total_devolucao, 2)
                 )
+                valor_abatido = round(cliente.saldo_devedor_crediario - novo_saldo_devedor, 2)
                 cliente_atualizado = Cliente(
                     id=cliente.id,
                     nome=cliente.nome,
@@ -203,6 +207,15 @@ class RegistrarDevolucao:
                     saldo_devedor_crediario=novo_saldo_devedor,
                     credito_loja=cliente.credito_loja,
                 )
+                if valor_abatido > 0:
+                    abater_receitas_pendentes_crediario(
+                        financeiro_repo=self.financeiro_repo,
+                        tenant_id=input_data.tenant_id,
+                        loja_id=venda.loja_id,
+                        valor_abate=valor_abatido,
+                        cliente_id=venda.cliente_id,
+                        venda_id=venda.id,
+                    )
 
             self.cliente_repo.salvar(cliente_atualizado)
 
@@ -217,6 +230,8 @@ class RegistrarDevolucao:
                 data_lancamento=agora,
                 data_pagamento=agora,
                 tenant_id=input_data.tenant_id,
+                cliente_id=venda.cliente_id,
+                venda_id=venda.id,
             )
             self.financeiro_repo.salvar(despesa)
 

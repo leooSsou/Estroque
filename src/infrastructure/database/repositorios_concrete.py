@@ -1089,16 +1089,20 @@ class RepositorioVendaSQLAlchemy(VendaRepository):
             model.desconto = venda.desconto
             model.cliente_id = venda.cliente_id
             if venda.pagamentos:
-                model.pagamentos.clear()
-                for pag in venda.pagamentos:
-                    pag_model = PagamentoVendaModel(
-                        id=pag.id,
-                        venda_id=venda.id,
-                        forma_pagamento=pag.forma_pagamento,
-                        valor=pag.valor,
-                        tenant_id=pag.tenant_id
-                    )
-                    model.pagamentos.append(pag_model)
+                existentes = {(p.id, p.forma_pagamento, p.valor) for p in model.pagamentos}
+                novos = {(p.id, p.forma_pagamento, p.valor) for p in venda.pagamentos}
+                if existentes != novos:
+                    model.pagamentos.clear()
+                    self.db.flush()
+                    for pag in venda.pagamentos:
+                        pag_model = PagamentoVendaModel(
+                            id=pag.id,
+                            venda_id=venda.id,
+                            forma_pagamento=pag.forma_pagamento,
+                            valor=pag.valor,
+                            tenant_id=pag.tenant_id
+                        )
+                        model.pagamentos.append(pag_model)
 
         self.db.flush()
         return self._to_entity(model)
@@ -1154,7 +1158,9 @@ class RepositorioFinanceiroLancamentoSQLAlchemy(FinanceiroLancamentoRepository):
             status_pagamento=model.status_pagamento,
             tenant_id=model.tenant_id,
             data_lancamento=model.data_lancamento,
-            data_pagamento=model.data_pagamento
+            data_pagamento=model.data_pagamento,
+            cliente_id=model.cliente_id,
+            venda_id=model.venda_id,
         )
 
     def salvar(self, lancamento: FinanceiroLancamento) -> FinanceiroLancamento:
@@ -1173,7 +1179,9 @@ class RepositorioFinanceiroLancamentoSQLAlchemy(FinanceiroLancamentoRepository):
                 status_pagamento=lancamento.status_pagamento,
                 tenant_id=lancamento.tenant_id,
                 data_lancamento=lancamento.data_lancamento,
-                data_pagamento=lancamento.data_pagamento
+                data_pagamento=lancamento.data_pagamento,
+                cliente_id=lancamento.cliente_id,
+                venda_id=lancamento.venda_id,
             )
             self.db.add(model)
         else:
@@ -1182,6 +1190,8 @@ class RepositorioFinanceiroLancamentoSQLAlchemy(FinanceiroLancamentoRepository):
             model.categoria = lancamento.categoria
             model.status_pagamento = lancamento.status_pagamento
             model.data_pagamento = lancamento.data_pagamento
+            model.cliente_id = lancamento.cliente_id
+            model.venda_id = lancamento.venda_id
 
         self.db.flush()
         return self._to_entity(model)

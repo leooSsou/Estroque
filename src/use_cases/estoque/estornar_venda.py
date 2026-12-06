@@ -152,6 +152,8 @@ class EstornarVenda:
                 tenant_id=input_data.tenant_id,
                 loja_id=venda.loja_id,
                 valor_abate=valor_crediario,
+                cliente_id=venda.cliente_id,
+                venda_id=venda.id,
             )
 
         valor_pago_caixa = round(venda.valor_total - valor_crediario - valor_credito_loja, 2)
@@ -163,6 +165,8 @@ class EstornarVenda:
                 categoria="Estorno de Venda PDV",
                 status_pagamento="PAGO",
                 tenant_id=input_data.tenant_id,
+                cliente_id=venda.cliente_id,
+                venda_id=venda.id,
             )
             self.financeiro_repo.salvar(lancamento)
 

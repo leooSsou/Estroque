@@ -268,7 +268,11 @@ class RegistrarVendaAdministrativa:
         venda_salva = self.venda_repo.salvar(venda)
 
         # 8. Registra Lançamento Financeiro Automático (RECEITA) para cada pagamento
+        #    Pagamentos em CREDITO_LOJA consomem saldo já recebido anteriormente (devolução),
+        #    portanto não geram nova receita no livro-caixa.
         for pag in venda_salva.pagamentos:
+            if pag.forma_pagamento == "CREDITO_LOJA":
+                continue
             status_pagamento = "PENDENTE" if pag.forma_pagamento == "CREDIARIO" else "PAGO"
             lancamento = FinanceiroLancamento(
                 loja_id=venda_salva.loja_id,
@@ -279,6 +283,8 @@ class RegistrarVendaAdministrativa:
                 tenant_id=venda_salva.tenant_id,
                 data_lancamento=venda_salva.data_venda,
                 data_pagamento=venda_salva.data_venda if status_pagamento == "PAGO" else None,
+                cliente_id=venda_salva.cliente_id,
+                venda_id=venda_salva.id,
             )
             self.financeiro_repo.salvar(lancamento)
 

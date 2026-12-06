@@ -57,6 +57,8 @@ def auto_heal_schema() -> None:
                 "ALTER TABLE produtos ADD COLUMN IF NOT EXISTS produto_pai_id UUID REFERENCES produtos(id) ON DELETE CASCADE;",
                 "ALTER TABLE produtos ADD COLUMN IF NOT EXISTS variacoes JSON DEFAULT '[]';",
                 "ALTER TABLE clientes ADD COLUMN IF NOT EXISTS credito_loja DOUBLE PRECISION DEFAULT 0.0 NOT NULL;",
+                "ALTER TABLE financeiro_lancamentos ADD COLUMN IF NOT EXISTS cliente_id UUID REFERENCES clientes(id) ON DELETE SET NULL;",
+                "ALTER TABLE financeiro_lancamentos ADD COLUMN IF NOT EXISTS venda_id UUID REFERENCES vendas(id) ON DELETE SET NULL;",
             ]
             with engine.connect() as conn:
                 conn.execution_options(isolation_level="AUTOCOMMIT")

@@ -281,6 +281,13 @@ def test_devolucao_com_abatimento_no_crediario(client: TestClient):
     res_cli_pos = client.get(f"/clientes/{ctx['cliente_id']}", headers=ctx["headers_dono"])
     assert res_cli_pos.json()["saldo_devedor_crediario"] == 120.0
 
+    # Lançamento pendente de crediário no financeiro também deve ser abatido para R$ 120
+    res_fin = client.get(f"/financeiro/lancamentos?loja_id={ctx['loja_id']}&tipo=RECEITA", headers=ctx["headers_dono"])
+    assert res_fin.status_code == 200
+    pendentes = [x for x in res_fin.json() if x["status_pagamento"] == "PENDENTE"]
+    assert len(pendentes) == 1
+    assert pendentes[0]["valor"] == 120.0
+
 
 def test_bloqueio_devolucao_em_excesso_e_venda_cancelada(client: TestClient):
     """

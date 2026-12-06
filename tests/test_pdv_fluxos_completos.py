@@ -1,9 +1,26 @@
+import random
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
 CNPJ_TENANT = "61.452.124/0001-00"
 CNPJ_LOJA = "81.681.861/0001-84"
+
+
+def gerar_cnpj_valido() -> str:
+    """Gera um CNPJ matematicamente válido."""
+    base = [random.randint(0, 9) for _ in range(12)]
+    pesos1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+    s1 = sum(base[i] * pesos1[i] for i in range(12))
+    r1 = s1 % 11
+    d1 = 0 if r1 < 2 else 11 - r1
+    base.append(d1)
+    pesos2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+    s2 = sum(base[i] * pesos2[i] for i in range(13))
+    r2 = s2 % 11
+    d2 = 0 if r2 < 2 else 11 - r2
+    base.append(d2)
+    return "".join(map(str, base))
 
 def registrar_e_autenticar(client: TestClient, prefix: str, cnpj: str) -> str:
     res_reg = client.post("/auth/register", json={
@@ -211,12 +228,12 @@ def test_listar_vendas_com_filtro_periodo(client: TestClient) -> None:
 
 
 def test_estorno_venda_preserva_e_devolve_credito_loja_e_abate_crediario(client: TestClient) -> None:
-    token = registrar_e_autenticar(client, "EstornoCredLoja", "11.222.333/0001-81")
+    token = registrar_e_autenticar(client, "EstornoCredLoja", gerar_cnpj_valido())
     headers = {"Authorization": f"Bearer {token}"}
 
     res_loja = client.post("/lojas/", json={
         "nome": "Loja Estorno Crédito",
-        "cnpj": "11.444.777/0001-61",
+        "cnpj": gerar_cnpj_valido(),
         "endereco": "Av Teste, 300",
     }, headers=headers)
     assert res_loja.status_code == 201
@@ -298,8 +315,11 @@ def test_estorno_venda_preserva_e_devolve_credito_loja_e_abate_crediario(client:
 
     lancs = client.get(f"/financeiro/lancamentos?loja_id={loja_id}", headers=headers).json()
     pendentes = [x for x in lancs if x["tipo"] == "RECEITA" and x["status_pagamento"] == "PENDENTE"]
+    receitas_pagas = [x for x in lancs if x["tipo"] == "RECEITA" and x["status_pagamento"] == "PAGO"]
     estornos = [x for x in lancs if x["categoria"] == "Estorno de Venda PDV"]
     assert len(pendentes) == 0
+    # Apenas os 2 pagamentos em PIX (R$ 100 da v1 + R$ 100 da v2 = R$ 200), sem receita fantasma de CREDITO_LOJA
+    assert sum(x["valor"] for x in receitas_pagas) == 200.0
     assert len(estornos) == 1
     assert estornos[0]["valor"] == 100.0
 

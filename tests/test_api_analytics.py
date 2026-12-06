@@ -260,6 +260,7 @@ def test_dashboard_analytics_apos_devolucao_e_reembolso(client: TestClient) -> N
         "cnpj": gerar_cnpj_valido(),
         "endereco": "Rua Teste, 100"
     }, headers=headers)
+    assert res_loja.status_code == 201
     loja_id = res_loja.json()["id"]
 
     # 2. Criar Produtos:
@@ -272,6 +273,7 @@ def test_dashboard_analytics_apos_devolucao_e_reembolso(client: TestClient) -> N
         "preco_venda": 50.0,
         "markup": 1.5
     }, headers=headers)
+    assert res_p1.status_code == 201
     p1_id = res_p1.json()["id"]
 
     res_p2 = client.post("/produtos/", json={
@@ -281,6 +283,7 @@ def test_dashboard_analytics_apos_devolucao_e_reembolso(client: TestClient) -> N
         "preco_venda": 100.0,
         "markup": 1.5
     }, headers=headers)
+    assert res_p2.status_code == 201
     p2_id = res_p2.json()["id"]
 
     # 3. Adicionar Estoque
