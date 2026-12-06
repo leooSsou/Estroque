@@ -13,7 +13,6 @@ import {
   ArrowUpRight,
   Plus,
   Mail,
-  Send,
   Clock,
   CheckCircle2,
   DollarSign,
@@ -87,10 +86,6 @@ export const Financeiro: React.FC = () => {
     }
   };
 
-  const handleResendDailyEmail = () => {
-    toast.success('Disparo Celery executado! Relatório enviado para dono@estroque.com.br.');
-  };
-
   const [search, setSearch] = useState('');
   const [tipoFilter, setTipoFilter] = useState<'TODOS' | 'RECEITA' | 'DESPESA' | 'PENDENTE'>('TODOS');
 
@@ -124,15 +119,39 @@ export const Financeiro: React.FC = () => {
     });
   }, [lancamentos, search, tipoFilter]);
 
-  const totalReceitas = lancamentos
-    .filter((l) => l.tipo === 'RECEITA')
-    .reduce((acc, l) => acc + l.valor, 0);
+  const {
+    totalReceitasPagas,
+    totalDespesasPagas,
+    totalAReceber,
+    totalAPagar,
+    saldoLiquido,
+  } = useMemo(() => {
+    let receitasPagas = 0;
+    let despesasPagas = 0;
+    let aReceber = 0;
+    let aPagar = 0;
 
-  const totalDespesas = lancamentos
-    .filter((l) => l.tipo === 'DESPESA')
-    .reduce((acc, l) => acc + l.valor, 0);
+    for (const l of lancamentos) {
+      if (l.tipo === 'RECEITA') {
+        if (l.status_pagamento === 'PAGO') receitasPagas += l.valor;
+        else aReceber += l.valor;
+      } else if (l.tipo === 'DESPESA') {
+        if (l.status_pagamento === 'PAGO') despesasPagas += l.valor;
+        else aPagar += l.valor;
+      }
+    }
 
-  const saldoLiquido = totalReceitas - totalDespesas;
+    return {
+      totalReceitasPagas: receitasPagas,
+      totalDespesasPagas: despesasPagas,
+      totalAReceber: aReceber,
+      totalAPagar: aPagar,
+      saldoLiquido: receitasPagas - despesasPagas,
+    };
+  }, [lancamentos]);
+
+  const formatMoney = (val: number) =>
+    val.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   return (
     <div className="space-y-6">
@@ -156,25 +175,31 @@ export const Financeiro: React.FC = () => {
       {/* Financial KPIs */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
         <StatCard
-          title="Receitas"
-          value={`R$ ${totalReceitas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
+          title="Receitas (Recebidas)"
+          value={`R$ ${formatMoney(totalReceitasPagas)}`}
           icon={ArrowDownRight}
           color="emerald"
-          badge={{ text: '+18.2%', trend: 'up' }}
+          badge={{
+            text: totalAReceber > 0 ? `+ R$ ${formatMoney(totalAReceber)} a receber` : 'Realizado',
+            trend: totalAReceber > 0 ? 'warning' : 'up',
+          }}
         />
 
         <StatCard
-          title="Despesas"
-          value={`R$ ${totalDespesas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
+          title="Despesas (Pagas)"
+          value={`R$ ${formatMoney(totalDespesasPagas)}`}
           icon={ArrowUpRight}
           color="rose"
-          badge={{ text: 'Controlado', trend: 'neutral' }}
+          badge={{
+            text: totalAPagar > 0 ? `R$ ${formatMoney(totalAPagar)} a pagar` : 'Em dia',
+            trend: totalAPagar > 0 ? 'warning' : 'neutral',
+          }}
         />
 
         <div className="col-span-2 sm:col-span-1">
           <StatCard
             title="Saldo em Caixa"
-            value={`R$ ${saldoLiquido.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
+            value={`R$ ${formatMoney(saldoLiquido)}`}
             icon={DollarSign}
             color={saldoLiquido >= 0 ? 'emerald' : 'rose'}
             badge={{ text: saldoLiquido >= 0 ? '+ Superávit' : 'Déficit', trend: saldoLiquido >= 0 ? 'up' : 'warning' }}
@@ -259,7 +284,7 @@ export const Financeiro: React.FC = () => {
                     : 'text-slate-400 hover:text-white hover:bg-white/[0.04]'
                 }`}
               >
-                <span>A Pagar (Pendentes)</span>
+                <span>Pendentes</span>
                 <span className={`px-1.5 py-0.5 rounded-full text-[11px] font-bold ${tipoFilter === 'PENDENTE' ? 'bg-black/30 text-white' : 'bg-[#000000] text-slate-300 border border-white/[0.16]'}`}>
                   {counts.pendentes}
                 </span>
@@ -310,7 +335,11 @@ export const Financeiro: React.FC = () => {
                         </td>
                         <td className="py-3.5 px-4 text-center whitespace-nowrap">
                           <Badge variant={l.status_pagamento === 'PAGO' ? 'emerald' : 'amber'}>
-                            {l.status_pagamento === 'PAGO' ? 'Liquidado' : 'A Pagar'}
+                            {l.status_pagamento === 'PAGO'
+                              ? 'Liquidado'
+                              : l.tipo === 'RECEITA'
+                              ? 'A Receber'
+                              : 'A Pagar'}
                           </Badge>
                         </td>
                         <td
@@ -329,7 +358,7 @@ export const Financeiro: React.FC = () => {
                               title="Quitar lançamento e marcar como PAGO"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>Dar Baixa (Pagar)</span>
+                              <span>{l.tipo === 'RECEITA' ? 'Dar Baixa (Receber)' : 'Dar Baixa (Pagar)'}</span>
                             </button>
                           ) : (
                             <span className="text-xs font-semibold text-emerald-400/80 inline-flex items-center gap-1">
@@ -369,7 +398,11 @@ export const Financeiro: React.FC = () => {
                       </div>
 
                       <Badge variant={l.status_pagamento === 'PAGO' ? 'emerald' : 'amber'}>
-                        {l.status_pagamento === 'PAGO' ? 'Liquidado' : 'A Pagar'}
+                        {l.status_pagamento === 'PAGO'
+                          ? 'Liquidado'
+                          : l.tipo === 'RECEITA'
+                          ? 'A Receber'
+                          : 'A Pagar'}
                       </Badge>
                     </div>
 
@@ -458,13 +491,9 @@ export const Financeiro: React.FC = () => {
                 </div>
               </div>
 
-              <button
-                onClick={handleResendDailyEmail}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#000000] hover:bg-white/[0.08] border border-white/[0.16] text-xs font-semibold text-slate-200 hover:text-white flex items-center justify-center gap-2 transition-all active:scale-95"
-              >
-                <Send className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Simular Envio de Relatório</span>
-              </button>
+              <div className="p-3 rounded-xl bg-[#000000] border border-white/[0.16] text-xs text-slate-400 leading-relaxed">
+                O envio automático por e-mail ao proprietário é executado pela rotina agendada no servidor quando o serviço SMTP estiver configurado.
+              </div>
             </div>
           </BentoCard>
         </div>

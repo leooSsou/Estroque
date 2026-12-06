@@ -1213,9 +1213,18 @@ class RepositorioFinanceiroLancamentoSQLAlchemy(FinanceiroLancamentoRepository):
             query = query.filter(FinanceiroLancamentoModel.data_lancamento >= data_inicio)
         if data_fim:
             query = query.filter(FinanceiroLancamentoModel.data_lancamento <= data_fim)
-        
-        models = query.all()
+
+        models = query.order_by(FinanceiroLancamentoModel.data_lancamento.asc()).all()
         return [self._to_entity(m) for m in models]
+
+    def excluir(self, id: UUID, tenant_id: UUID) -> None:
+        self.db.info["tenant_id"] = tenant_id
+        model = self.db.query(FinanceiroLancamentoModel).filter(
+            FinanceiroLancamentoModel.id == id
+        ).first()
+        if model:
+            self.db.delete(model)
+            self.db.flush()
 
 
 class RepositorioDevolucaoSQLAlchemy(DevolucaoRepository):

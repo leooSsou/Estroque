@@ -379,3 +379,106 @@ def test_quitar_lancamento_e_receber_crediario(client: TestClient) -> None:
     ]
     assert len(recebimentos) == 2
 
+
+def test_receber_crediario_abate_pendente_sem_duplicar_e_preserva_credito_loja(client: TestClient) -> None:
+    token, _ = registrar_e_autenticar(client, "FinCredSemDup")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    res_loja = client.post("/lojas/", json={
+        "nome": "Loja Sem Duplicacao",
+        "cnpj": gerar_cnpj_valido(),
+        "endereco": "Rua Direita, 42",
+    }, headers=headers)
+    assert res_loja.status_code == 201
+    loja_id = res_loja.json()["id"]
+
+    res_prod = client.post("/produtos/", json={
+        "nome": "Mesa Escritório",
+        "sku": f"MESA-{uuid4().hex[:4]}",
+        "preco_custo": 250.0,
+        "preco_venda": 500.0,
+        "markup": 1.0,
+    }, headers=headers)
+    assert res_prod.status_code == 201
+    prod_id = res_prod.json()["id"]
+
+    client.post("/estoque/movimentar", json={
+        "loja_id": loja_id,
+        "produto_id": prod_id,
+        "tipo": "ENTRADA",
+        "quantidade": 10,
+        "motivo": "Estoque inicial",
+    }, headers=headers)
+
+    res_cli = client.post("/clientes/", json={
+        "nome": "Lucas Crédito",
+        "email": "lucas@credito.com",
+        "documento": "12345678909",
+        "limite_credito": 2000.0,
+    }, headers=headers)
+    assert res_cli.status_code == 201
+    cliente_id = res_cli.json()["id"]
+
+    # 1. Venda paga em PIX e devolvida como CREDITO_LOJA para gerar R$ 500 de vale-crédito
+    res_venda_pix = client.post("/vendas", json={
+        "loja_id": loja_id,
+        "cliente_id": cliente_id,
+        "forma_pagamento": "PIX",
+        "desconto": 0.0,
+        "itens": [{"produto_id": prod_id, "quantidade": 1}],
+    }, headers=headers)
+    assert res_venda_pix.status_code == 201
+    venda_pix = res_venda_pix.json()
+    item_pix_id = venda_pix["itens"][0]["id"]
+
+    res_dev = client.post(f"/vendas/{venda_pix['id']}/devolver", json={
+        "tipo": "DEVOLUCAO",
+        "tipo_resolucao": "CREDITO_LOJA",
+        "motivo": "Troca por vale-crédito",
+        "itens": [{"item_venda_id": item_pix_id, "quantidade": 1, "retornar_ao_estoque": True}],
+    }, headers=headers)
+    assert res_dev.status_code == 201
+    assert client.get(f"/clientes/{cliente_id}", headers=headers).json()["credito_loja"] == 500.0
+
+    # 2. Nova venda no crediário de R$ 1000.00
+    res_venda_cred = client.post("/vendas", json={
+        "loja_id": loja_id,
+        "cliente_id": cliente_id,
+        "forma_pagamento": "CREDIARIO",
+        "desconto": 0.0,
+        "itens": [{"produto_id": prod_id, "quantidade": 2}],
+    }, headers=headers)
+    assert res_venda_cred.status_code == 201
+
+    # 3. Recebimento parcial (R$ 400.00): abate pendente para 600.00 e preserva credito_loja
+    res_rec_1 = client.post(f"/clientes/{cliente_id}/receber-crediario", json={
+        "loja_id": loja_id,
+        "valor": 400.0,
+    }, headers=headers)
+    assert res_rec_1.status_code == 200
+    assert res_rec_1.json()["saldo_devedor_crediario"] == 600.0
+    assert res_rec_1.json()["credito_loja"] == 500.0
+
+    lancs_1 = client.get(f"/financeiro/lancamentos?loja_id={loja_id}&tipo=RECEITA", headers=headers).json()
+    pendentes_1 = [x for x in lancs_1 if x["status_pagamento"] == "PENDENTE"]
+    pagos_cred_1 = [x for x in lancs_1 if x["categoria"] == "Recebimento de Crediário" and x["status_pagamento"] == "PAGO"]
+    assert len(pendentes_1) == 1
+    assert pendentes_1[0]["valor"] == 600.0
+    assert sum(x["valor"] for x in pagos_cred_1) == 400.0
+
+    # 4. Recebimento restante (R$ 600.00): remove pendente zerado e mantém soma exata de R$ 1000.00
+    res_rec_2 = client.post(f"/clientes/{cliente_id}/receber-crediario", json={
+        "loja_id": loja_id,
+        "valor": 600.0,
+    }, headers=headers)
+    assert res_rec_2.status_code == 200
+    assert res_rec_2.json()["saldo_devedor_crediario"] == 0.0
+    assert res_rec_2.json()["credito_loja"] == 500.0
+
+    lancs_2 = client.get(f"/financeiro/lancamentos?loja_id={loja_id}&tipo=RECEITA", headers=headers).json()
+    pendentes_2 = [x for x in lancs_2 if x["status_pagamento"] == "PENDENTE"]
+    pagos_cred_2 = [x for x in lancs_2 if x["categoria"] == "Recebimento de Crediário" and x["status_pagamento"] == "PAGO"]
+    assert len(pendentes_2) == 0
+    assert sum(x["valor"] for x in pagos_cred_2) == 1000.0
+
+

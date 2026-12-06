@@ -15,6 +15,9 @@ from src.domain.repositories.financeiro_lancamento_repository import (
     FinanceiroLancamentoRepository,
 )
 from src.domain.repositories.loja_repository import LojaRepository
+from src.use_cases.financeiro.abate_crediario import (
+    abater_receitas_pendentes_crediario,
+)
 
 
 @dataclass(frozen=True)
@@ -207,13 +210,22 @@ class ReceberCrediarioCliente:
             ativo=cliente.ativo,
             limite_credito=cliente.limite_credito,
             saldo_devedor_crediario=novo_saldo,
+            credito_loja=getattr(cliente, "credito_loja", 0.0),
         )
         cliente_salvo = self.cliente_repo.salvar(cliente_atualizado)
+
+        valor_recebido = round(input_data.valor, 2)
+        abater_receitas_pendentes_crediario(
+            financeiro_repo=self.financeiro_repo,
+            tenant_id=input_data.tenant_id,
+            loja_id=input_data.loja_id,
+            valor_abate=valor_recebido,
+        )
 
         lancamento = FinanceiroLancamento(
             loja_id=input_data.loja_id,
             tipo="RECEITA",
-            valor=round(input_data.valor, 2),
+            valor=valor_recebido,
             categoria="Recebimento de Crediário",
             status_pagamento="PAGO",
             tenant_id=input_data.tenant_id,

@@ -399,3 +399,85 @@ def test_dashboard_analytics_apos_devolucao_e_reembolso(client: TestClient) -> N
     # Curva ABC após devolução total: sem faturamento retido
     curva_pos = client.get("/analytics/curva-abc", headers=headers).json()
     assert all(item["faturamento"] == 0.0 for item in curva_pos["itens"]) or len(curva_pos["itens"]) == 0
+
+
+def test_dashboard_dre_ignora_sangria_e_estorno_venda(client: TestClient) -> None:
+    """
+    Garante que movimentações de caixa (Sangria) e compensações de estorno de venda
+    não sejam subtraídas como despesa operacional no cálculo do lucro líquido da DRE.
+    """
+    token, _ = registrar_e_autenticar(client, "AnalytDRE")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    res_loja = client.post("/lojas/", json={
+        "nome": "Loja DRE",
+        "cnpj": gerar_cnpj_valido(),
+        "endereco": "Rua DRE, 100",
+    }, headers=headers)
+    assert res_loja.status_code == 201
+    loja_id = res_loja.json()["id"]
+
+    res_prod = client.post("/produtos/", json={
+        "nome": "Camisa Social",
+        "sku": f"CAM-{uuid4().hex[:4]}",
+        "preco_custo": 40.0,
+        "preco_venda": 100.0,
+        "markup": 1.5,
+    }, headers=headers)
+    assert res_prod.status_code == 201
+    prod_id = res_prod.json()["id"]
+
+    client.post("/estoque/movimentar", json={
+        "loja_id": loja_id,
+        "produto_id": prod_id,
+        "tipo": "ENTRADA",
+        "quantidade": 10,
+        "motivo": "Compra inicial",
+    }, headers=headers)
+
+    # Venda 1 efetiva: 2 un -> R$ 200.00 (CMV = 80.00)
+    res_v1 = client.post("/vendas", json={
+        "loja_id": loja_id,
+        "forma_pagamento": "PIX",
+        "desconto": 0.0,
+        "itens": [{"produto_id": prod_id, "quantidade": 2}],
+    }, headers=headers)
+    assert res_v1.status_code == 201
+
+    # Venda 2 estornada: 1 un -> R$ 100.00 -> cancelada gera DESPESA "Estorno de Venda PDV"
+    res_v2 = client.post("/vendas", json={
+        "loja_id": loja_id,
+        "forma_pagamento": "DINHEIRO",
+        "desconto": 0.0,
+        "itens": [{"produto_id": prod_id, "quantidade": 1}],
+    }, headers=headers)
+    assert res_v2.status_code == 201
+    res_est = client.post(f"/vendas/{res_v2.json()['id']}/estornar", headers=headers)
+    assert res_est.status_code == 200
+
+    # Abre turno e faz sangria de R$ 50.00 (não é despesa operacional)
+    res_abrir = client.post("/caixa/abrir", json={"loja_id": loja_id, "fundo_inicial": 200.0}, headers=headers)
+    assert res_abrir.status_code == 201
+    res_sangria = client.post("/caixa/operacoes", json={
+        "loja_id": loja_id,
+        "tipo": "SANGRIA",
+        "valor": 50.0,
+        "motivo": "Retirada para cofre",
+    }, headers=headers)
+    assert res_sangria.status_code == 201
+
+    # Despesa operacional real de R$ 30.00 (esta SIM deve abater o lucro)
+    res_desp = client.post("/financeiro/despesas", json={
+        "loja_id": loja_id,
+        "valor": 30.0,
+        "categoria": "Aluguel",
+        "status_pagamento": "PAGO",
+    }, headers=headers)
+    assert res_desp.status_code == 201
+
+    dash = client.get(f"/analytics/dashboard?loja_id={loja_id}", headers=headers).json()
+    assert dash["faturamento_liquido"] == 200.0
+    assert dash["cmv"] == 80.0
+    assert dash["lucro_liquido"] == 90.0  # 200 - 80 (CMV) - 30 (Aluguel); ignora sangria e estorno
+    assert dash["margem_lucro"] == 45.0
+
