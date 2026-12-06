@@ -851,6 +851,91 @@ class TurnoFechadoHistoricoResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ItemOrcamentoRequest(BaseModel):
+    produto_id: UUID | None = Field(default=None, description="ID do produto do catálogo (opcional para item avulso).")
+    descricao: str | None = Field(default=None, max_length=180, description="Descrição do item ou serviço avulso.")
+    quantidade: int = Field(..., gt=0, description="Quantidade orçada.")
+    preco_unitario: float | None = Field(default=None, gt=0, description="Preço unitário (usa preço do produto se omitido).")
+
+
+class OrcamentoCreateRequest(BaseModel):
+    loja_id: UUID = Field(..., description="ID da loja de origem do orçamento.")
+    cliente_id: UUID | None = Field(default=None, description="ID do cliente cadastrado (opcional).")
+    cliente_nome: str | None = Field(default=None, max_length=120, description="Nome do cliente ou lead avulso.")
+    cliente_telefone: str | None = Field(default=None, max_length=30, description="Telefone/WhatsApp do cliente.")
+    desconto: float = Field(default=0.0, ge=0.0, description="Valor do desconto em reais.")
+    validade_em: datetime | None = Field(default=None, description="Data de validade da proposta.")
+    condicoes_pagamento: str | None = Field(default=None, max_length=255, description="Condições comerciais e prazos.")
+    observacoes: str | None = Field(default=None, max_length=2000, description="Observações gerais e garantias.")
+    itens: list[ItemOrcamentoRequest] = Field(..., min_length=1, description="Itens do orçamento.")
+
+
+class OrcamentoUpdateRequest(BaseModel):
+    cliente_id: UUID | None = Field(default=None, description="ID do cliente cadastrado (opcional).")
+    cliente_nome: str | None = Field(default=None, max_length=120, description="Nome do cliente ou lead avulso.")
+    cliente_telefone: str | None = Field(default=None, max_length=30, description="Telefone/WhatsApp do cliente.")
+    desconto: float = Field(default=0.0, ge=0.0, description="Valor do desconto em reais.")
+    validade_em: datetime | None = Field(default=None, description="Data de validade da proposta.")
+    condicoes_pagamento: str | None = Field(default=None, max_length=255, description="Condições comerciais e prazos.")
+    observacoes: str | None = Field(default=None, max_length=2000, description="Observações gerais e garantias.")
+    itens: list[ItemOrcamentoRequest] = Field(..., min_length=1, description="Itens do orçamento.")
+
+
+class OrcamentoStatusRequest(BaseModel):
+    status: str = Field(..., pattern="^(ABERTO|APROVADO|CANCELADO)$", description="Novo status do orçamento.")
+
+
+class ConverterOrcamentoRequest(BaseModel):
+    forma_pagamento: str | None = Field(default=None, description="Forma de pagamento única.")
+    pagamentos: list[PagamentoVendaRequest] | None = Field(default=None, description="Split payment.")
+    cliente_id: UUID | None = Field(default=None, description="ID do cliente cadastrado (opcional, sobrescreve se informado).")
+
+
+class ItemOrcamentoResponse(BaseModel):
+    id: UUID
+    orcamento_id: UUID | None = None
+    produto_id: UUID | None = None
+    descricao: str
+    quantidade: int
+    preco_unitario: float
+    subtotal: float
+    tenant_id: UUID
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class OrcamentoResponse(BaseModel):
+    id: UUID
+    loja_id: UUID
+    usuario_id: UUID
+    cliente_id: UUID | None = None
+    numero: int
+    cliente_nome: str
+    cliente_telefone: str | None = None
+    status: str
+    valor_bruto: float
+    desconto: float
+    valor_total: float
+    validade_em: datetime | None = None
+    condicoes_pagamento: str | None = None
+    observacoes: str | None = None
+    venda_id: UUID | None = None
+    criado_em: datetime
+    tenant_id: UUID
+    itens: list[ItemOrcamentoResponse] = Field(default_factory=list)
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ConverterOrcamentoResponse(BaseModel):
+    orcamento: OrcamentoResponse
+    venda: VendaResponse
+    mensagem: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+
 
 
 

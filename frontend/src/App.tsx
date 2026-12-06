@@ -16,6 +16,7 @@ const NFeImport = lazy(() => import('./pages/NFeImport').then(m => ({ default: m
 const Transferencias = lazy(() => import('./pages/Transferencias').then(m => ({ default: m.Transferencias })));
 const Auditoria = lazy(() => import('./pages/Auditoria').then(m => ({ default: m.Auditoria })));
 const PDVVendas = lazy(() => import('./pages/PDVVendas').then(m => ({ default: m.PDVVendas })));
+const Orcamentos = lazy(() => import('./pages/Orcamentos').then(m => ({ default: m.Orcamentos })));
 const Financeiro = lazy(() => import('./pages/Financeiro').then(m => ({ default: m.Financeiro })));
 const Contatos = lazy(() => import('./pages/Contatos').then(m => ({ default: m.Contatos })));
 const Analytics = lazy(() => import('./pages/Analytics').then(m => ({ default: m.Analytics })));
@@ -37,6 +38,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/transferencias': 'Transferências',
   '/auditoria': 'Auditoria',
   '/pdv': 'Frente de Caixa',
+  '/orcamentos': 'Orçamentos & Propostas',
   '/financeiro': 'Financeiro',
   '/contatos': 'Contatos',
   '/analytics': 'Curva ABC',
@@ -170,6 +172,14 @@ export const App: React.FC = () => {
                 element={
                   <ModuloRouteGuard modulo="pdv" moduloNome="Frente de Caixa (PDV)">
                     <PDVVendas />
+                  </ModuloRouteGuard>
+                }
+              />
+              <Route
+                path="orcamentos"
+                element={
+                  <ModuloRouteGuard modulo="orcamentos" moduloNome="Orçamentos & Propostas">
+                    <Orcamentos />
                   </ModuloRouteGuard>
                 }
               />

@@ -1,8 +1,8 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session, joinedload
 
 from src.domain.entities.auditoria_fisica import AuditoriaFisica, AuditoriaFisicaItem
 from src.domain.entities.cliente import Cliente
@@ -13,6 +13,7 @@ from src.domain.entities.financeiro_lancamento import FinanceiroLancamento
 from src.domain.entities.fornecedor import Fornecedor
 from src.domain.entities.item_venda import ItemVenda
 from src.domain.entities.loja import Loja
+from src.domain.entities.orcamento import ItemOrcamento, Orcamento
 from src.domain.entities.pagamento_venda import PagamentoVenda
 from src.domain.entities.produto import Produto
 from src.domain.entities.tenant import Tenant
@@ -33,6 +34,7 @@ from src.domain.repositories.financeiro_lancamento_repository import (
 )
 from src.domain.repositories.fornecedor_repository import FornecedorRepository
 from src.domain.repositories.loja_repository import LojaRepository
+from src.domain.repositories.orcamento_repository import OrcamentoRepository
 from src.domain.repositories.produto_repository import ProdutoRepository
 from src.domain.repositories.tenant_repository import TenantRepository
 from src.domain.repositories.transferencia_estoque_repository import (
@@ -50,8 +52,10 @@ from src.infrastructure.database.models import (
     FinanceiroLancamentoModel,
     FornecedorModel,
     ItemDevolucaoModel,
+    ItemOrcamentoModel,
     ItemVendaModel,
     LojaModel,
+    OrcamentoModel,
     PagamentoVendaModel,
     ProdutoModel,
     TenantModel,
@@ -1323,6 +1327,186 @@ class RepositorioDevolucaoSQLAlchemy(DevolucaoRepository):
             ItemDevolucaoModel.tenant_id == tenant_id
         ).all()
         return sum(i.quantidade for i in itens)
+
+
+class RepositorioOrcamentoSQLAlchemy(OrcamentoRepository):
+    """
+    Implementação concreta do repositório de Orçamentos usando SQLAlchemy.
+    """
+
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def _to_entity(self, model: OrcamentoModel) -> Orcamento:
+        itens = [
+            ItemOrcamento(
+                id=item_m.id,
+                orcamento_id=item_m.orcamento_id,
+                produto_id=item_m.produto_id,
+                descricao=item_m.descricao,
+                quantidade=item_m.quantidade,
+                preco_unitario=item_m.preco_unitario,
+                subtotal=item_m.subtotal,
+                tenant_id=item_m.tenant_id,
+            )
+            for item_m in getattr(model, "itens", [])
+        ]
+        return Orcamento(
+            id=model.id,
+            loja_id=model.loja_id,
+            usuario_id=model.usuario_id,
+            cliente_id=model.cliente_id,
+            numero=model.numero,
+            cliente_nome=model.cliente_nome,
+            cliente_telefone=model.cliente_telefone,
+            status=model.status,
+            valor_bruto=model.valor_bruto,
+            desconto=model.desconto,
+            valor_total=model.valor_total,
+            validade_em=model.validade_em,
+            condicoes_pagamento=model.condicoes_pagamento,
+            observacoes=model.observacoes,
+            venda_id=model.venda_id,
+            itens=itens,
+            tenant_id=model.tenant_id,
+            criado_em=model.criado_em,
+        )
+
+    def salvar(self, orcamento: Orcamento) -> Orcamento:
+        self.db.info["tenant_id"] = orcamento.tenant_id
+        model = (
+            self.db.query(OrcamentoModel)
+            .filter(OrcamentoModel.id == orcamento.id)
+            .first()
+        )
+
+        if not model:
+            model = OrcamentoModel(
+                id=orcamento.id,
+                loja_id=orcamento.loja_id,
+                usuario_id=orcamento.usuario_id,
+                cliente_id=orcamento.cliente_id,
+                numero=orcamento.numero,
+                cliente_nome=orcamento.cliente_nome,
+                cliente_telefone=orcamento.cliente_telefone,
+                status=orcamento.status,
+                valor_bruto=orcamento.valor_bruto,
+                desconto=orcamento.desconto,
+                valor_total=orcamento.valor_total,
+                validade_em=orcamento.validade_em,
+                condicoes_pagamento=orcamento.condicoes_pagamento,
+                observacoes=orcamento.observacoes,
+                venda_id=orcamento.venda_id,
+                tenant_id=orcamento.tenant_id,
+                criado_em=orcamento.criado_em,
+            )
+            for item in orcamento.itens:
+                model.itens.append(
+                    ItemOrcamentoModel(
+                        id=item.id,
+                        orcamento_id=orcamento.id,
+                        produto_id=item.produto_id,
+                        descricao=item.descricao,
+                        quantidade=item.quantidade,
+                        preco_unitario=item.preco_unitario,
+                        subtotal=item.subtotal or round(item.quantidade * item.preco_unitario, 2),
+                        tenant_id=orcamento.tenant_id,
+                    )
+                )
+            self.db.add(model)
+        else:
+            model.cliente_id = orcamento.cliente_id
+            model.cliente_nome = orcamento.cliente_nome
+            model.cliente_telefone = orcamento.cliente_telefone
+            model.status = orcamento.status
+            model.valor_bruto = orcamento.valor_bruto
+            model.desconto = orcamento.desconto
+            model.valor_total = orcamento.valor_total
+            model.validade_em = orcamento.validade_em
+            model.condicoes_pagamento = orcamento.condicoes_pagamento
+            model.observacoes = orcamento.observacoes
+            model.venda_id = orcamento.venda_id
+
+            model.itens.clear()
+            self.db.flush()
+            for item in orcamento.itens:
+                model.itens.append(
+                    ItemOrcamentoModel(
+                        id=item.id,
+                        orcamento_id=orcamento.id,
+                        produto_id=item.produto_id,
+                        descricao=item.descricao,
+                        quantidade=item.quantidade,
+                        preco_unitario=item.preco_unitario,
+                        subtotal=item.subtotal or round(item.quantidade * item.preco_unitario, 2),
+                        tenant_id=orcamento.tenant_id,
+                    )
+                )
+
+        self.db.flush()
+        return self._to_entity(model)
+
+    def obter_por_id(self, id: UUID, tenant_id: UUID) -> Orcamento | None:
+        self.db.info["tenant_id"] = tenant_id
+        model = (
+            self.db.query(OrcamentoModel)
+            .options(joinedload(OrcamentoModel.itens))
+            .filter(OrcamentoModel.id == id)
+            .first()
+        )
+        if not model:
+            return None
+        return self._to_entity(model)
+
+    def obter_por_id_com_lock(self, id: UUID, tenant_id: UUID) -> Orcamento | None:
+        self.db.info["tenant_id"] = tenant_id
+        model = (
+            self.db.query(OrcamentoModel)
+            .filter(OrcamentoModel.id == id)
+            .with_for_update()
+            .first()
+        )
+        if not model:
+            return None
+        return self._to_entity(model)
+
+    def listar_por_filtros(
+        self,
+        tenant_id: UUID,
+        loja_id: UUID | None = None,
+        status: str | None = None,
+        cliente_id: UUID | None = None,
+        busca: str | None = None,
+    ) -> list[Orcamento]:
+        self.db.info["tenant_id"] = tenant_id
+        query = self.db.query(OrcamentoModel).options(joinedload(OrcamentoModel.itens))
+        if loja_id:
+            query = query.filter(OrcamentoModel.loja_id == loja_id)
+        if status:
+            query = query.filter(OrcamentoModel.status == status)
+        if cliente_id:
+            query = query.filter(OrcamentoModel.cliente_id == cliente_id)
+        if busca and busca.strip():
+            termo = f"%{busca.strip()}%"
+            condicoes = [
+                OrcamentoModel.cliente_nome.ilike(termo),
+                OrcamentoModel.observacoes.ilike(termo),
+            ]
+            if busca.strip().isdigit():
+                condicoes.append(OrcamentoModel.numero == int(busca.strip()))
+            query = query.filter(or_(*condicoes))
+
+        models = query.order_by(OrcamentoModel.criado_em.desc()).all()
+        return [self._to_entity(m) for m in models]
+
+    def obter_proximo_numero(self, tenant_id: UUID) -> int:
+        self.db.info["tenant_id"] = tenant_id
+        max_num = (
+            self.db.query(func.coalesce(func.max(OrcamentoModel.numero), 0))
+            .filter(OrcamentoModel.tenant_id == tenant_id)
+            .scalar()
+        )
+        return int(max_num or 0) + 1
 
 
 

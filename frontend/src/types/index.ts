@@ -486,6 +486,83 @@ export interface CadastrarLojaPayload {
   endereco?: string;
 }
 
+export type StatusOrcamento = 'ABERTO' | 'APROVADO' | 'CONVERTIDO' | 'CANCELADO';
+
+export interface ItemOrcamento {
+  id: string;
+  orcamento_id?: string | null;
+  produto_id?: string | null;
+  descricao: string;
+  quantidade: number;
+  preco_unitario: number;
+  subtotal: number;
+  tenant_id: string;
+}
+
+export interface Orcamento {
+  id: string;
+  loja_id: string;
+  usuario_id: string;
+  cliente_id?: string | null;
+  numero: number;
+  cliente_nome: string;
+  cliente_telefone?: string | null;
+  status: StatusOrcamento;
+  valor_bruto: number;
+  desconto: number;
+  valor_total: number;
+  validade_em?: string | null;
+  condicoes_pagamento?: string | null;
+  observacoes?: string | null;
+  venda_id?: string | null;
+  criado_em: string;
+  tenant_id: string;
+  itens: ItemOrcamento[];
+}
+
+export interface ItemOrcamentoPayload {
+  produto_id?: string | null;
+  descricao?: string;
+  quantidade: number;
+  preco_unitario?: number;
+}
+
+export interface CriarOrcamentoPayload {
+  loja_id: string;
+  cliente_id?: string | null;
+  cliente_nome?: string;
+  cliente_telefone?: string;
+  desconto: number;
+  validade_em?: string | null;
+  condicoes_pagamento?: string;
+  observacoes?: string;
+  itens: ItemOrcamentoPayload[];
+}
+
+export interface AtualizarOrcamentoPayload {
+  cliente_id?: string | null;
+  cliente_nome?: string;
+  cliente_telefone?: string;
+  desconto: number;
+  validade_em?: string | null;
+  condicoes_pagamento?: string;
+  observacoes?: string;
+  itens: ItemOrcamentoPayload[];
+}
+
+export interface ConverterOrcamentoPayload {
+  forma_pagamento?: FormaPagamento;
+  pagamentos?: { forma_pagamento: FormaPagamento; valor: number }[];
+  cliente_id?: string | null;
+}
+
+export interface ConverterOrcamentoResponse {
+  orcamento: Orcamento;
+  venda: Venda;
+  mensagem: string;
+}
+
+
 
 
 

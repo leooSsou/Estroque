@@ -141,6 +141,7 @@ def test_catalogo_modulos_e_padroes_por_plano():
         "contatos",
         "analytics",
         "grade",
+        "orcamentos",
     }
     assert set(CATALOGO_MODULOS.keys()) == chaves_esperadas
 

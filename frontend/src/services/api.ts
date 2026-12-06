@@ -34,6 +34,12 @@ import {
   CadastrarTenantPayload,
   CadastrarLojaPayload,
   TenantLojaResumo,
+  Orcamento,
+  CriarOrcamentoPayload,
+  AtualizarOrcamentoPayload,
+  ConverterOrcamentoPayload,
+  ConverterOrcamentoResponse,
+  StatusOrcamento,
 } from '../types';
 import { storage } from './storage';
 
@@ -1274,6 +1280,75 @@ class ApiClient {
     if (res.data) return res.data;
     if (res.isBackend && res.error) throw new Error(res.error);
     return { mensagem: 'Senha redefinida com sucesso (modo demonstração).' };
+  }
+
+  // --- ORÇAMENTOS & PROPOSTAS ---
+  async getOrcamentos(filtros?: {
+    loja_id?: string;
+    status_filtro?: string;
+    busca?: string;
+  }): Promise<Orcamento[]> {
+    const params = new URLSearchParams();
+    if (filtros?.loja_id) params.append('loja_id', filtros.loja_id);
+    if (filtros?.status_filtro && filtros.status_filtro !== 'TODOS') {
+      params.append('status_filtro', filtros.status_filtro);
+    }
+    if (filtros?.busca) params.append('busca', filtros.busca);
+
+    const qs = params.toString();
+    const res = await this.request<Orcamento[]>(`/orcamentos${qs ? `?${qs}` : ''}`);
+    if (res.isBackend && res.error) throw new Error(res.error);
+    if (res.data && Array.isArray(res.data)) return res.data;
+    return [];
+  }
+
+  async criarOrcamento(payload: CriarOrcamentoPayload): Promise<Orcamento> {
+    const res = await this.request<Orcamento>('/orcamentos', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (res.isBackend && res.error) throw new Error(res.error);
+    if (res.data) return res.data;
+    throw new Error('Falha ao criar orçamento.');
+  }
+
+  async atualizarOrcamento(orcamentoId: string, payload: AtualizarOrcamentoPayload): Promise<Orcamento> {
+    const res = await this.request<Orcamento>(`/orcamentos/${orcamentoId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    if (res.isBackend && res.error) throw new Error(res.error);
+    if (res.data) return res.data;
+    throw new Error('Falha ao atualizar orçamento.');
+  }
+
+  async alterarStatusOrcamento(
+    orcamentoId: string,
+    status: Extract<StatusOrcamento, 'ABERTO' | 'APROVADO' | 'CANCELADO'>
+  ): Promise<Orcamento> {
+    const res = await this.request<Orcamento>(`/orcamentos/${orcamentoId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+    if (res.isBackend && res.error) throw new Error(res.error);
+    if (res.data) return res.data;
+    throw new Error('Falha ao atualizar status do orçamento.');
+  }
+
+  async converterOrcamentoEmVenda(
+    orcamentoId: string,
+    payload: ConverterOrcamentoPayload
+  ): Promise<ConverterOrcamentoResponse> {
+    const res = await this.request<ConverterOrcamentoResponse>(`/orcamentos/${orcamentoId}/converter-venda`, {
+      method: 'POST',
+      headers: {
+        'Idempotency-Key': crypto.randomUUID(),
+      },
+      body: JSON.stringify(payload),
+    });
+    if (res.isBackend && res.error) throw new Error(res.error);
+    if (res.data) return res.data;
+    throw new Error('Falha ao converter orçamento em venda.');
   }
 }
 
