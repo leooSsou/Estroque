@@ -50,24 +50,27 @@ def abater_receitas_pendentes_crediario(
 
     pendentes: list[FinanceiroLancamento] = []
     if venda_id is not None:
-        pendentes.extend(_ordenar([lanc for lanc in candidatos if lanc.venda_id == venda_id]))
-        if cliente_id is not None:
+        exatos_venda = _ordenar([lanc for lanc in candidatos if lanc.venda_id == venda_id])
+        if exatos_venda:
+            pendentes = exatos_venda
+        else:
+            if cliente_id is not None:
+                pendentes.extend(
+                    _ordenar(
+                        [lanc for lanc in candidatos if lanc.venda_id is None and lanc.cliente_id == cliente_id]
+                    )
+                )
             pendentes.extend(
                 _ordenar(
-                    [lanc for lanc in candidatos if lanc.venda_id is None and lanc.cliente_id == cliente_id]
+                    [
+                        lanc
+                        for lanc in candidatos
+                        if lanc.venda_id is None
+                        and lanc.cliente_id is None
+                        and (loja_id is None or lanc.loja_id == loja_id)
+                    ]
                 )
             )
-        pendentes.extend(
-            _ordenar(
-                [
-                    lanc
-                    for lanc in candidatos
-                    if lanc.venda_id is None
-                    and lanc.cliente_id is None
-                    and (loja_id is None or lanc.loja_id == loja_id)
-                ]
-            )
-        )
     elif cliente_id is not None:
         pendentes.extend(_ordenar([lanc for lanc in candidatos if lanc.cliente_id == cliente_id]))
         pendentes.extend(

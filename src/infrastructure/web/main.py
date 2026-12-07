@@ -81,6 +81,14 @@ def auto_heal_schema() -> None:
                     conn.execute(text("ALTER TABLE tenants ADD COLUMN limite_usuarios INTEGER DEFAULT 10 NOT NULL"))
                 if "modulos_customizados" not in cols:
                     conn.execute(text('ALTER TABLE tenants ADD COLUMN modulos_customizados JSON DEFAULT "{}"'))
+
+                res_fin = conn.execute(text("PRAGMA table_info(financeiro_lancamentos)")).fetchall()
+                if res_fin:
+                    cols_fin = [r[1] for r in res_fin]
+                    if "cliente_id" not in cols_fin:
+                        conn.execute(text("ALTER TABLE financeiro_lancamentos ADD COLUMN cliente_id CHAR(32)"))
+                    if "venda_id" not in cols_fin:
+                        conn.execute(text("ALTER TABLE financeiro_lancamentos ADD COLUMN venda_id CHAR(32)"))
     except Exception as e:
         print(f"Aviso DDL auto-heal: {e}")
 

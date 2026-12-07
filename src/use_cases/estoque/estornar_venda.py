@@ -60,6 +60,11 @@ class EstornarVenda:
         if venda.status in ("CANCELADA", "CANCELADO", "ESTORNADA"):
             raise ValueError(f"A venda #{venda.id} já se encontra {venda.status}.")
 
+        if venda.status in ("DEVOLVIDA", "PARCIALMENTE_DEVOLVIDA"):
+            raise ValueError(
+                f"A venda #{venda.id} já possui devolução registrada ({venda.status}) e não pode ser estornada integralmente."
+            )
+
         # 1. Devolve os produtos ao estoque com lock pessimista
         for item in venda.itens:
             saldo = self.saldo_repo.obter_por_loja_e_produto_com_lock(
@@ -107,6 +112,7 @@ class EstornarVenda:
         elif venda.forma_pagamento == "CREDITO_LOJA":
             valor_credito_loja = round(venda.valor_total, 2)
 
+        valor_crediario_abatido = valor_crediario
         if (valor_crediario > 0 or valor_credito_loja > 0) and venda.cliente_id:
             if hasattr(self.cliente_repo, "obter_por_id_com_lock"):
                 cliente = self.cliente_repo.obter_por_id_com_lock(venda.cliente_id, input_data.tenant_id)
@@ -114,6 +120,7 @@ class EstornarVenda:
                 cliente = self.cliente_repo.obter_por_id(venda.cliente_id, input_data.tenant_id)
             if cliente:
                 novo_saldo_devedor = max(0.0, round(cliente.saldo_devedor_crediario - valor_crediario, 2))
+                valor_crediario_abatido = round(cliente.saldo_devedor_crediario - novo_saldo_devedor, 2)
                 novo_credito_loja = round(getattr(cliente, "credito_loja", 0.0) + valor_credito_loja, 2)
                 cliente_atualizado = Cliente(
                     id=cliente.id,
@@ -146,17 +153,17 @@ class EstornarVenda:
         venda_salva = self.venda_repo.salvar(venda_estornada)
 
         # 4. Registra compensação financeira (abate pendente de crediário e estorna valor pago no caixa)
-        if valor_crediario > 0:
+        if valor_crediario_abatido > 0:
             abater_receitas_pendentes_crediario(
                 financeiro_repo=self.financeiro_repo,
                 tenant_id=input_data.tenant_id,
                 loja_id=venda.loja_id,
-                valor_abate=valor_crediario,
+                valor_abate=valor_crediario_abatido,
                 cliente_id=venda.cliente_id,
                 venda_id=venda.id,
             )
 
-        valor_pago_caixa = round(venda.valor_total - valor_crediario - valor_credito_loja, 2)
+        valor_pago_caixa = round(venda.valor_total - valor_crediario_abatido - valor_credito_loja, 2)
         if valor_pago_caixa > 0:
             lancamento = FinanceiroLancamento(
                 loja_id=venda.loja_id,

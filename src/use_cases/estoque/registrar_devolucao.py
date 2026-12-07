@@ -174,7 +174,10 @@ class RegistrarDevolucao:
                     f"A resolução '{input_data.tipo_resolucao}' requer que a venda possua um cliente associado."
                 )
 
-            cliente = self.cliente_repo.obter_por_id(venda.cliente_id, input_data.tenant_id)
+            if hasattr(self.cliente_repo, "obter_por_id_com_lock"):
+                cliente = self.cliente_repo.obter_por_id_com_lock(venda.cliente_id, input_data.tenant_id)
+            else:
+                cliente = self.cliente_repo.obter_por_id(venda.cliente_id, input_data.tenant_id)
             if not cliente:
                 raise ValueError("Cliente associado à venda não foi encontrado.")
 

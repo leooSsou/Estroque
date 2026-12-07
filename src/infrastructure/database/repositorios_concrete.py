@@ -1306,8 +1306,11 @@ class RepositorioDevolucaoSQLAlchemy(DevolucaoRepository):
                     condicao=item.condicao,
                     tenant_id=devolucao.tenant_id,
                 )
-                self.db.add(item_m)
+                model.itens.append(item_m)
         self.db.flush()
+        venda_model = self.db.get(VendaModel, devolucao.venda_id)
+        if venda_model is not None:
+            self.db.expire(venda_model, ["devolucoes"])
         return self._para_entidade(model)
 
     def obter_por_id(self, id: UUID, tenant_id: UUID) -> Devolucao | None:
