@@ -146,6 +146,7 @@ export const Orcamentos: React.FC = () => {
       const numStr = String(o.numero).padStart(4, '0');
       return (
         o.cliente_nome.toLowerCase().includes(q) ||
+        (o.cliente_telefone || '').toLowerCase().includes(q) ||
         numStr.includes(q) ||
         (o.observacoes || '').toLowerCase().includes(q)
       );
@@ -688,30 +689,33 @@ export const Orcamentos: React.FC = () => {
       <Modal
         isOpen={formModalOpen}
         onClose={() => setFormModalOpen(false)}
+        maxWidth="2xl"
         title={
           editingOrcamento
             ? `Editar Orçamento #ORC-${String(editingOrcamento.numero).padStart(4, '0')}`
             : 'Novo Orçamento'
         }
+        subtitle="Monte a proposta sem movimentar estoque. Depois envie em PDF A4 ou WhatsApp."
       >
-        <form onSubmit={handleSaveOrcamento} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-                Cliente Cadastrado (Opcional)
+        <form onSubmit={handleSaveOrcamento} className="space-y-5 min-w-0">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            <div className="min-w-0">
+              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 whitespace-nowrap">
+                Cliente Cadastrado{' '}
+                <span className="text-slate-500 font-normal normal-case">(opcional)</span>
               </label>
               <Select
                 value={clienteId}
                 onChange={handleClienteSelect}
                 options={[
-                  { value: '', label: '-- Lead / Cliente Avulso --' },
+                  { value: '', label: 'Lead / Cliente Avulso' },
                   ...clientes.map((c) => ({ value: c.id, label: c.nome })),
                 ]}
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+            <div className="min-w-0">
+              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 whitespace-nowrap">
                 Nome na Proposta *
               </label>
               <input
@@ -725,9 +729,9 @@ export const Orcamentos: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            <div className="min-w-0">
+              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 whitespace-nowrap">
                 WhatsApp / Telefone
               </label>
               <input
@@ -739,8 +743,8 @@ export const Orcamentos: React.FC = () => {
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+            <div className="min-w-0">
+              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 whitespace-nowrap">
                 Validade da Proposta
               </label>
               <input
@@ -753,9 +757,29 @@ export const Orcamentos: React.FC = () => {
           </div>
 
           {/* Add items */}
-          <div className="p-3 rounded-xl bg-[#000000] border border-white/[0.16] space-y-3">
-            <div className="flex flex-col sm:flex-row gap-2">
-              <div className="flex-1">
+          <div className="p-3.5 sm:p-4 rounded-2xl bg-[#000000] border border-white/[0.16] space-y-3 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+                  Itens da Proposta
+                </span>
+                {draftItens.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-white/[0.08] text-slate-200 border border-white/[0.14]">
+                    {draftItens.length}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleAddCustomItem}
+                className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.16] text-slate-200 text-xs font-semibold whitespace-nowrap flex-shrink-0 transition-colors"
+              >
+                + Serviço / Avulso
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5 min-w-0">
+              <div className="flex-1 min-w-0">
                 <Select
                   value={selectedProdutoId}
                   onChange={(val) => setSelectedProdutoId(val)}
@@ -777,31 +801,35 @@ export const Orcamentos: React.FC = () => {
                 type="button"
                 onClick={handleAddCatalogProduct}
                 disabled={!selectedProdutoId}
-                className="px-4 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold whitespace-nowrap"
+                className="px-4 h-11 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold whitespace-nowrap flex-shrink-0 transition-all"
               >
-                + Produto
-              </button>
-              <button
-                type="button"
-                onClick={handleAddCustomItem}
-                className="px-3 h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.16] text-slate-200 text-xs font-semibold whitespace-nowrap"
-              >
-                + Serviço / Avulso
+                + Adicionar
               </button>
             </div>
 
             {draftItens.length === 0 ? (
-              <p className="text-xs text-slate-500 text-center py-3">
-                Nenhum item adicionado ainda.
-              </p>
+              <div className="py-5 px-3 rounded-xl border border-dashed border-white/[0.14] text-center text-xs text-slate-400">
+                Selecione um produto do catálogo acima ou clique em{' '}
+                <strong className="text-slate-200">+ Serviço / Avulso</strong> para montar a proposta.
+              </div>
             ) : (
-              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1 table-scrollbar">
+                <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <div className="col-span-5">Descrição</div>
+                  <div className="col-span-2 text-center">Qtd</div>
+                  <div className="col-span-2 text-right">Unitário (R$)</div>
+                  <div className="col-span-2 text-right">Subtotal</div>
+                  <div className="col-span-1" />
+                </div>
                 {draftItens.map((it) => (
                   <div
                     key={it.key}
-                    className="grid grid-cols-12 gap-2 items-center p-2 rounded-lg border border-white/[0.12] bg-white/[0.02]"
+                    className="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl border border-white/[0.12] bg-white/[0.02]"
                   >
-                    <div className="col-span-12 sm:col-span-5">
+                    <div className="col-span-12 sm:col-span-5 min-w-0">
+                      <label className="block sm:hidden text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                        Descrição
+                      </label>
                       <input
                         type="text"
                         required
@@ -811,7 +839,10 @@ export const Orcamentos: React.FC = () => {
                         className="w-full h-9 px-2.5 rounded-lg bg-[#000000] border border-white/[0.14] text-xs text-white focus:border-emerald-500 focus:outline-none"
                       />
                     </div>
-                    <div className="col-span-4 sm:col-span-2">
+                    <div className="col-span-4 sm:col-span-2 min-w-0">
+                      <label className="block sm:hidden text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                        Qtd
+                      </label>
                       <input
                         type="number"
                         min={1}
@@ -823,7 +854,10 @@ export const Orcamentos: React.FC = () => {
                         className="w-full h-9 px-2 rounded-lg bg-[#000000] border border-white/[0.14] text-xs text-white text-center focus:border-emerald-500 focus:outline-none"
                       />
                     </div>
-                    <div className="col-span-6 sm:col-span-4">
+                    <div className="col-span-5 sm:col-span-2 min-w-0">
+                      <label className="block sm:hidden text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                        Unitário (R$)
+                      </label>
                       <input
                         type="number"
                         step="0.01"
@@ -833,10 +867,13 @@ export const Orcamentos: React.FC = () => {
                         onChange={(e) =>
                           updateDraftItem(it.key, { preco_unitario: parseFloat(e.target.value) || 0 })
                         }
-                        className="w-full h-9 px-2.5 rounded-lg bg-[#000000] border border-white/[0.14] text-xs text-white text-right focus:border-emerald-500 focus:outline-none"
+                        className="w-full h-9 px-2 rounded-lg bg-[#000000] border border-white/[0.14] text-xs text-white text-right focus:border-emerald-500 focus:outline-none"
                       />
                     </div>
-                    <div className="col-span-2 sm:col-span-1 flex justify-end">
+                    <div className="col-span-2 sm:col-span-2 text-right text-xs font-semibold text-emerald-400 tabular-nums truncate">
+                      R$ {formatMoney(it.quantidade * it.preco_unitario)}
+                    </div>
+                    <div className="col-span-1 flex justify-end">
                       <button
                         type="button"
                         onClick={() => removeDraftItem(it.key)}
@@ -852,9 +889,9 @@ export const Orcamentos: React.FC = () => {
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            <div className="min-w-0">
+              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 whitespace-nowrap">
                 Desconto (R$)
               </label>
               <input
@@ -867,22 +904,28 @@ export const Orcamentos: React.FC = () => {
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+            <div className="min-w-0">
+              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5 whitespace-nowrap">
                 Condições de Pagamento
               </label>
               <input
                 type="text"
                 value={condicoesPagamento}
                 onChange={(e) => setCondicoesPagamento(e.target.value)}
-                placeholder="Ex: 50% entrada + 50% na entrega"
+                placeholder="Ex: 50% entrada + 50% entrega"
                 className="w-full h-11 px-3.5 rounded-xl bg-[#000000] border border-white/[0.16] text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
               />
             </div>
           </div>
 
+          {desconto > draftBruto && (
+            <div className="px-3.5 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+              O desconto não pode ser maior que o subtotal bruto dos itens (R$ {formatMoney(draftBruto)}).
+            </div>
+          )}
+
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
+            <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
               Observações / Garantia
             </label>
             <textarea
@@ -894,17 +937,23 @@ export const Orcamentos: React.FC = () => {
             />
           </div>
 
-          <div className="flex items-center justify-between p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
-            <div className="text-xs text-slate-300">
-              Bruto: <strong>R$ {formatMoney(draftBruto)}</strong>
-              {desconto > 0 && <span className="ml-2 text-rose-400">(- R$ {formatMoney(desconto)})</span>}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300 tabular-nums">
+              <span>
+                Subtotal Bruto: <strong className="text-white">R$ {formatMoney(draftBruto)}</strong>
+              </span>
+              {desconto > 0 && (
+                <span className="text-rose-400 font-medium">
+                  Desconto: - R$ {formatMoney(desconto)}
+                </span>
+              )}
             </div>
-            <div className="text-base font-bold text-emerald-400">
-              Total: R$ {formatMoney(draftTotal)}
+            <div className="text-base font-bold text-emerald-400 tabular-nums">
+              Total da Proposta: R$ {formatMoney(draftTotal)}
             </div>
           </div>
 
-          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-2 border-t border-white/[0.16]">
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-3 border-t border-white/[0.16]">
             <button
               type="button"
               onClick={() => setFormModalOpen(false)}
@@ -914,7 +963,7 @@ export const Orcamentos: React.FC = () => {
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || desconto > draftBruto}
               className="h-11 px-6 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-bold flex items-center justify-center gap-2"
             >
               <FileText className="w-4 h-4" />
@@ -928,11 +977,13 @@ export const Orcamentos: React.FC = () => {
       <Modal
         isOpen={Boolean(convertModalTarget)}
         onClose={() => setConvertModalTarget(null)}
+        maxWidth="lg"
         title={
           convertModalTarget
             ? `Fechar Venda — #ORC-${String(convertModalTarget.numero).padStart(4, '0')}`
             : 'Fechar Venda'
         }
+        subtitle="Confirme o pagamento para baixar estoque e lançar no financeiro."
       >
         {convertModalTarget && (
           <form onSubmit={handleConfirmConvert} className="space-y-4">
