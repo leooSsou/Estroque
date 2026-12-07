@@ -468,6 +468,57 @@ class IdempotencyKeyModel(HasTenant, Base):
     )
 
 
+class OrcamentoModel(HasTenant, Base):
+    """
+    Representação física da tabela orcamentos (Propostas comerciais / Orçamentos).
+    """
+    __tablename__ = "orcamentos"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    loja_id: Mapped[UUID] = mapped_column(ForeignKey("lojas.id", ondelete="RESTRICT"), nullable=False, index=True)
+    usuario_id: Mapped[UUID] = mapped_column(ForeignKey("usuarios.id", ondelete="RESTRICT"), nullable=False)
+    cliente_id: Mapped[UUID | None] = mapped_column(ForeignKey("clientes.id", ondelete="RESTRICT"), nullable=True)
+    numero: Mapped[int] = mapped_column(nullable=False)
+    cliente_nome: Mapped[str] = mapped_column(String(120), nullable=False)
+    cliente_telefone: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="ABERTO")
+    valor_bruto: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    desconto: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    valor_total: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    validade_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    condicoes_pagamento: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    observacoes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    venda_id: Mapped[UUID | None] = mapped_column(ForeignKey("vendas.id", ondelete="SET NULL"), nullable=True)
+    criado_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("CURRENT_TIMESTAMP"),
+        nullable=False,
+    )
+
+    itens = relationship("ItemOrcamentoModel", back_populates="orcamento", cascade="all, delete-orphan")
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "numero", name="uq_orcamentos_tenant_numero"),
+    )
+
+
+class ItemOrcamentoModel(HasTenant, Base):
+    """
+    Representação física da tabela itens_orcamento.
+    """
+    __tablename__ = "itens_orcamento"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    orcamento_id: Mapped[UUID] = mapped_column(ForeignKey("orcamentos.id", ondelete="CASCADE"), nullable=False, index=True)
+    produto_id: Mapped[UUID | None] = mapped_column(ForeignKey("produtos.id", ondelete="RESTRICT"), nullable=True)
+    descricao: Mapped[str] = mapped_column(String(180), nullable=False)
+    quantidade: Mapped[int] = mapped_column(nullable=False)
+    preco_unitario: Mapped[float] = mapped_column(Float, nullable=False)
+    subtotal: Mapped[float] = mapped_column(Float, nullable=False)
+
+    orcamento = relationship("OrcamentoModel", back_populates="itens")
+
+
 
 
 

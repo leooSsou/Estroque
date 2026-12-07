@@ -20,6 +20,7 @@ from src.infrastructure.web.financeiro import router as financeiro_router
 from src.infrastructure.web.fornecedores import router as fornecedores_router
 from src.infrastructure.web.limiter import limiter
 from src.infrastructure.web.lojas import router as lojas_router
+from src.infrastructure.web.orcamentos import router as orcamentos_router
 from src.infrastructure.web.produtos import router as produtos_router
 from src.infrastructure.web.transferencias import router as transferencias_router
 from src.infrastructure.web.vendas import router as vendas_router
@@ -184,6 +185,7 @@ app.include_router(estoque_nfe_router)
 app.include_router(transferencias_router)
 app.include_router(auditoria_router)
 app.include_router(vendas_router)
+app.include_router(orcamentos_router)
 app.include_router(caixa_router)
 app.include_router(financeiro_router)
 app.include_router(analytics_router)

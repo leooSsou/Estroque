@@ -34,6 +34,12 @@ import {
   CadastrarTenantPayload,
   CadastrarLojaPayload,
   TenantLojaResumo,
+  Orcamento,
+  CriarOrcamentoPayload,
+  AtualizarOrcamentoPayload,
+  ConverterOrcamentoPayload,
+  ConverterOrcamentoResponse,
+  StatusOrcamento,
 } from '../types';
 import { storage } from './storage';
 
@@ -65,6 +71,24 @@ function isJwtExpired(token: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function generateUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
 }
 
 class ApiClient {
@@ -1347,6 +1371,76 @@ class ApiClient {
     if (res.data) return res.data;
     if (res.isBackend && res.error) throw new Error(res.error);
     return { mensagem: 'Senha redefinida com sucesso (modo demonstração).' };
+  }
+
+  // --- ORÇAMENTOS & PROPOSTAS ---
+  async getOrcamentos(filtros?: {
+    loja_id?: string;
+    status_filtro?: string;
+    busca?: string;
+  }): Promise<Orcamento[]> {
+    const params = new URLSearchParams();
+    if (filtros?.loja_id) params.append('loja_id', filtros.loja_id);
+    if (filtros?.status_filtro && filtros.status_filtro !== 'TODOS') {
+      params.append('status_filtro', filtros.status_filtro);
+    }
+    if (filtros?.busca) params.append('busca', filtros.busca);
+
+    const qs = params.toString();
+    const res = await this.request<Orcamento[]>(`/orcamentos${qs ? `?${qs}` : ''}`);
+    if (res.isBackend && res.error) throw new Error(res.error);
+    if (res.data && Array.isArray(res.data)) return res.data;
+    return [];
+  }
+
+  async criarOrcamento(payload: CriarOrcamentoPayload): Promise<Orcamento> {
+    const res = await this.request<Orcamento>('/orcamentos', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (res.isBackend && res.error) throw new Error(res.error);
+    if (res.data) return res.data;
+    throw new Error('Falha ao criar orçamento.');
+  }
+
+  async atualizarOrcamento(orcamentoId: string, payload: AtualizarOrcamentoPayload): Promise<Orcamento> {
+    const res = await this.request<Orcamento>(`/orcamentos/${orcamentoId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    if (res.isBackend && res.error) throw new Error(res.error);
+    if (res.data) return res.data;
+    throw new Error('Falha ao atualizar orçamento.');
+  }
+
+  async alterarStatusOrcamento(
+    orcamentoId: string,
+    status: Extract<StatusOrcamento, 'ABERTO' | 'APROVADO' | 'CANCELADO'>
+  ): Promise<Orcamento> {
+    const res = await this.request<Orcamento>(`/orcamentos/${orcamentoId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    });
+    if (res.isBackend && res.error) throw new Error(res.error);
+    if (res.data) return res.data;
+    throw new Error('Falha ao atualizar status do orçamento.');
+  }
+
+  async converterOrcamentoEmVenda(
+    orcamentoId: string,
+    payload: ConverterOrcamentoPayload,
+    idempotencyKey?: string
+  ): Promise<ConverterOrcamentoResponse> {
+    const res = await this.request<ConverterOrcamentoResponse>(`/orcamentos/${orcamentoId}/converter-venda`, {
+      method: 'POST',
+      headers: {
+        'Idempotency-Key': idempotencyKey || generateUuid(),
+      },
+      body: JSON.stringify(payload),
+    });
+    if (res.isBackend && res.error) throw new Error(res.error);
+    if (res.data) return res.data;
+    throw new Error('Falha ao converter orçamento em venda.');
   }
 }
 

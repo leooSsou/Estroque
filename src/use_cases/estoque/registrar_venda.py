@@ -32,6 +32,7 @@ from src.domain.repositories.venda_repository import VendaRepository
 class RegistrarVendaItemInput:
     produto_id: UUID
     quantidade: int
+    preco_unitario_override: float | None = None
 
 
 @dataclass(frozen=True)
@@ -93,20 +94,34 @@ class RegistrarVendaAdministrativa:
         # 2. Pré-carrega e valida os produtos da venda
         itens_venda = []
         valor_total_bruto = 0.0
+        valor_catalogo_bruto = 0.0
+        teve_override_preco = False
 
         for item_input in input_data.itens:
             produto = self.produto_repo.obter_por_id(item_input.produto_id, input_data.tenant_id)
             if not produto or not produto.ativo:
                 raise ProdutoNaoEncontradoException(str(item_input.produto_id))
 
-            subtotal = produto.preco_venda * item_input.quantidade
-            valor_total_bruto += subtotal
+            if item_input.preco_unitario_override is not None:
+                if item_input.preco_unitario_override <= 0:
+                    raise ValueError("O preço unitário do item deve ser maior que zero.")
+                preco_aplicado = round(float(item_input.preco_unitario_override), 2)
+                teve_override_preco = True
+            else:
+                preco_aplicado = produto.preco_venda
+
+            subtotal = round(preco_aplicado * item_input.quantidade, 2)
+            valor_total_bruto = round(valor_total_bruto + subtotal, 2)
+            valor_catalogo_bruto = round(
+                valor_catalogo_bruto + round(produto.preco_venda * item_input.quantidade, 2),
+                2,
+            )
 
             itens_venda.append(
                 ItemVenda(
                     produto_id=item_input.produto_id,
                     quantidade=item_input.quantidade,
-                    preco_unitario=produto.preco_venda,
+                    preco_unitario=preco_aplicado,
                     tenant_id=input_data.tenant_id,
                 )
             )
@@ -115,15 +130,25 @@ class RegistrarVendaAdministrativa:
         if input_data.desconto > valor_total_bruto:
             raise ValueError("O desconto não pode ser maior que o valor total bruto dos produtos.")
 
-        if input_data.desconto > 0 and input_data.usuario_role == "GERENTE":
-            desconto_maximo_gerente = round(valor_total_bruto * 0.30, 2)
-            if input_data.desconto > desconto_maximo_gerente:
-                raise ValueError(
-                    f"Desconto de R$ {input_data.desconto:.2f} excede o limite permitido para o operador (máximo de 30% = R$ {desconto_maximo_gerente:.2f}). "
-                    "Descontos superiores exigem aprovação do Proprietário (DONO)."
-                )
-
         valor_total_liquido = round(valor_total_bruto - input_data.desconto, 2)
+
+        if input_data.usuario_role == "GERENTE":
+            if input_data.desconto > 0:
+                desconto_maximo_gerente = round(valor_total_bruto * 0.30, 2)
+                if input_data.desconto > desconto_maximo_gerente:
+                    raise ValueError(
+                        f"Desconto de R$ {input_data.desconto:.2f} excede o limite permitido para o operador (máximo de 30% = R$ {desconto_maximo_gerente:.2f}). "
+                        "Descontos superiores exigem aprovação do Proprietário (DONO)."
+                    )
+            if teve_override_preco and valor_catalogo_bruto > 0 and valor_total_liquido < valor_catalogo_bruto:
+                desconto_efetivo = round(valor_catalogo_bruto - valor_total_liquido, 2)
+                limite_combinado = round(valor_catalogo_bruto * 0.30, 2)
+                if desconto_efetivo > limite_combinado:
+                    raise ValueError(
+                        f"Redução total de R$ {desconto_efetivo:.2f} (preço negociado + desconto) excede o limite permitido "
+                        f"para o operador (máximo de 30% sobre o catálogo = R$ {limite_combinado:.2f}). "
+                        "Descontos superiores exigem aprovação do Proprietário (DONO)."
+                    )
 
         # 4. Processa formas de pagamento (Split Payment vs Pagamento Único)
         pagamentos_entidade: list[PagamentoVenda] = []
@@ -203,6 +228,10 @@ class RegistrarVendaAdministrativa:
                 credito_loja=novo_credito_loja,
             )
             self.cliente_repo.salvar(cliente_atualizado)
+        elif input_data.cliente_id is not None:
+            cliente = self.cliente_repo.obter_por_id(input_data.cliente_id, input_data.tenant_id)
+            if not cliente or not cliente.ativo:
+                raise ClienteNaoEncontradoException(str(input_data.cliente_id))
 
         # 6. Lock pessimista nos saldos de estoque e débito
         for item_input in input_data.itens:
@@ -271,7 +300,7 @@ class RegistrarVendaAdministrativa:
         #    Pagamentos em CREDITO_LOJA consomem saldo já recebido anteriormente (devolução),
         #    portanto não geram nova receita no livro-caixa.
         for pag in venda_salva.pagamentos:
-            if pag.forma_pagamento == "CREDITO_LOJA":
+            if pag.forma_pagamento == "CREDITO_LOJA" or pag.valor <= 0:
                 continue
             status_pagamento = "PENDENTE" if pag.forma_pagamento == "CREDIARIO" else "PAGO"
             lancamento = FinanceiroLancamento(

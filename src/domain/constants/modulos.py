@@ -49,12 +49,18 @@ CATALOGO_MODULOS: dict[str, dict[str, Any]] = {
         "icone": "Boxes",
         "rota": "/produtos",
     },
+    "orcamentos": {
+        "nome": "Orçamentos & Propostas",
+        "descricao": "Criação de propostas comerciais, envio em PDF A4 e WhatsApp, e conversão em venda no PDV.",
+        "icone": "FileText",
+        "rota": "/orcamentos",
+    },
 }
 
 MODULOS_PADRAO_POR_PLANO: dict[str, list[str]] = {
     "STARTER": ["pdv", "contatos"],
-    "PRO": ["pdv", "contatos", "financeiro", "grade", "nfe", "transferencias", "auditoria", "analytics"],
-    "ENTERPRISE": ["pdv", "nfe", "financeiro", "transferencias", "auditoria", "contatos", "analytics", "grade"],
+    "PRO": ["pdv", "contatos", "financeiro", "grade", "nfe", "transferencias", "auditoria", "analytics", "orcamentos"],
+    "ENTERPRISE": ["pdv", "nfe", "financeiro", "transferencias", "auditoria", "contatos", "analytics", "grade", "orcamentos"],
 }
 
 
