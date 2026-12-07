@@ -107,11 +107,13 @@ class GerarDashboardAnalytics:
         vendas_efetivas = [v for v in vendas if v.status != "DEVOLVIDA"]
         ticket_medio = round(faturamento_liquido / len(vendas_efetivas), 2) if vendas_efetivas else 0.0
 
-        # 3. Query de Despesas Operacionais (exclui saídas de reembolso para não deduzir duas vezes da DRE)
+        # 3. Query de Despesas Operacionais (exclui reembolsos, estornos de venda e sangrias de caixa para não distorcer a DRE)
         despesas_query = self.db.query(FinanceiroLancamentoModel).filter(
             FinanceiroLancamentoModel.tenant_id == tenant_id,
             FinanceiroLancamentoModel.tipo == "DESPESA",
-            ~FinanceiroLancamentoModel.categoria.ilike("%Reembolso%")
+            ~FinanceiroLancamentoModel.categoria.ilike("%Reembolso%"),
+            ~FinanceiroLancamentoModel.categoria.ilike("%Sangria%"),
+            ~FinanceiroLancamentoModel.categoria.ilike("%Estorno de Venda%"),
         )
         if input_data.loja_id:
             despesas_query = despesas_query.filter(FinanceiroLancamentoModel.loja_id == input_data.loja_id)

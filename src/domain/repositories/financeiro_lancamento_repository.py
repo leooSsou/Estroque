@@ -27,3 +27,7 @@ class FinanceiroLancamentoRepository(ABC):
         data_fim: datetime | None = None
     ) -> list[FinanceiroLancamento]:
         """Lista os lançamentos aplicando filtros opcionais."""
+
+    @abstractmethod
+    def excluir(self, id: UUID, tenant_id: UUID) -> None:
+        """Remove um lançamento financeiro pelo seu ID e tenant_id."""

@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID
 
 from src.domain.entities.financeiro_lancamento import FinanceiroLancamento
@@ -85,6 +85,15 @@ class QuitarLancamentoFinanceiro:
         if not lancamento:
             raise DomainException("Lançamento financeiro não encontrado.")
 
+        if (
+            lancamento.tipo == "RECEITA"
+            and lancamento.status_pagamento == "PENDENTE"
+            and lancamento.categoria == "Venda de Produtos"
+        ):
+            raise DomainException(
+                "Receitas pendentes de venda no crediário devem ser baixadas pelo recebimento do cliente para atualizar o saldo devedor."
+            )
+
         lancamento_atualizado = FinanceiroLancamento(
             id=lancamento.id,
             loja_id=lancamento.loja_id,
@@ -94,7 +103,9 @@ class QuitarLancamentoFinanceiro:
             status_pagamento="PAGO",
             tenant_id=lancamento.tenant_id,
             data_lancamento=lancamento.data_lancamento,
-            data_pagamento=lancamento.data_pagamento or datetime.utcnow(),
+            data_pagamento=lancamento.data_pagamento or datetime.now(timezone.utc),
+            cliente_id=lancamento.cliente_id,
+            venda_id=lancamento.venda_id,
         )
 
         lancamento_salvo = self.financeiro_repo.salvar(lancamento_atualizado)

@@ -18,6 +18,9 @@ from src.domain.repositories.financeiro_lancamento_repository import (
     FinanceiroLancamentoRepository,
 )
 from src.domain.repositories.venda_repository import VendaRepository
+from src.use_cases.financeiro.abate_crediario import (
+    abater_receitas_pendentes_crediario,
+)
 
 
 @dataclass(frozen=True)
@@ -86,6 +89,12 @@ class RegistrarDevolucao:
             raise ValueError("Ao menos um item deve ser selecionado para devolução.")
 
         mapa_itens_venda = {item.id: item for item in venda.itens}
+        subtotal_bruto_venda = round(sum(it.quantidade * it.preco_unitario for it in venda.itens), 2)
+        fator_liquido = (
+            max(0.0, venda.valor_total / subtotal_bruto_venda)
+            if venda.desconto > 0 and subtotal_bruto_venda > 0
+            else 1.0
+        )
         itens_devolucao_entidade: list[ItemDevolucao] = []
 
         # 1. Validação de cada item devolvido e cálculo de valores
@@ -110,13 +119,14 @@ class RegistrarDevolucao:
                     f"disponível para devolução ({disponivel_para_devolucao}) do produto #{item_venda.produto_id}."
                 )
 
-            valor_total_item = round(item_in.quantidade * item_venda.preco_unitario, 2)
+            preco_unitario_efetivo = round(item_venda.preco_unitario * fator_liquido, 2)
+            valor_total_item = round(item_in.quantidade * preco_unitario_efetivo, 2)
             itens_devolucao_entidade.append(
                 ItemDevolucao(
                     item_venda_id=item_venda.id,
                     produto_id=item_venda.produto_id,
                     quantidade=item_in.quantidade,
-                    preco_unitario=item_venda.preco_unitario,
+                    preco_unitario=preco_unitario_efetivo,
                     valor_total=valor_total_item,
                     retornar_ao_estoque=item_in.retornar_ao_estoque,
                     condicao=item_in.condicao,
@@ -165,13 +175,17 @@ class RegistrarDevolucao:
 
         # 3. Tratamento da Resolução Financeira
         cliente_atualizado: Cliente | None = None
+        excedente_credito_loja = 0.0
         if input_data.tipo_resolucao in {"CREDITO_LOJA", "ABATIMENTO_CREDIARIO"}:
             if not venda.cliente_id:
                 raise ValueError(
                     f"A resolução '{input_data.tipo_resolucao}' requer que a venda possua um cliente associado."
                 )
 
-            cliente = self.cliente_repo.obter_por_id(venda.cliente_id, input_data.tenant_id)
+            if hasattr(self.cliente_repo, "obter_por_id_com_lock"):
+                cliente = self.cliente_repo.obter_por_id_com_lock(venda.cliente_id, input_data.tenant_id)
+            else:
+                cliente = self.cliente_repo.obter_por_id(venda.cliente_id, input_data.tenant_id)
             if not cliente:
                 raise ValueError("Cliente associado à venda não foi encontrado.")
 
@@ -192,6 +206,9 @@ class RegistrarDevolucao:
                 novo_saldo_devedor = max(
                     0.0, round(cliente.saldo_devedor_crediario - valor_total_devolucao, 2)
                 )
+                valor_abatido = round(cliente.saldo_devedor_crediario - novo_saldo_devedor, 2)
+                excedente_credito_loja = round(valor_total_devolucao - valor_abatido, 2)
+                novo_credito_loja = round(cliente.credito_loja + excedente_credito_loja, 2)
                 cliente_atualizado = Cliente(
                     id=cliente.id,
                     nome=cliente.nome,
@@ -201,8 +218,17 @@ class RegistrarDevolucao:
                     ativo=cliente.ativo,
                     limite_credito=cliente.limite_credito,
                     saldo_devedor_crediario=novo_saldo_devedor,
-                    credito_loja=cliente.credito_loja,
+                    credito_loja=novo_credito_loja,
                 )
+                if valor_abatido > 0:
+                    abater_receitas_pendentes_crediario(
+                        financeiro_repo=self.financeiro_repo,
+                        tenant_id=input_data.tenant_id,
+                        loja_id=venda.loja_id,
+                        valor_abate=valor_abatido,
+                        cliente_id=venda.cliente_id,
+                        venda_id=venda.id,
+                    )
 
             self.cliente_repo.salvar(cliente_atualizado)
 
@@ -217,6 +243,8 @@ class RegistrarDevolucao:
                 data_lancamento=agora,
                 data_pagamento=agora,
                 tenant_id=input_data.tenant_id,
+                cliente_id=venda.cliente_id,
+                venda_id=venda.id,
             )
             self.financeiro_repo.salvar(despesa)
 
@@ -262,12 +290,16 @@ class RegistrarDevolucao:
         )
         self.venda_repo.salvar(venda_atualizada)
 
+        mensagem_final = (
+            f"{input_data.tipo.title()} de R$ {valor_total_devolucao:.2f} registrada com sucesso. "
+            f"Venda #{venda.id} agora está {novo_status}."
+        )
+        if excedente_credito_loja > 0:
+            mensagem_final += f" Excedente de R$ {excedente_credito_loja:.2f} convertido em crédito na loja."
+
         return RegistrarDevolucaoOutput(
             devolucao=devolucao_salva,
             venda=venda_atualizada,
             cliente=cliente_atualizado,
-            mensagem=(
-                f"{input_data.tipo.title()} de R$ {valor_total_devolucao:.2f} registrada com sucesso. "
-                f"Venda #{venda.id} agora está {novo_status}."
-            ),
+            mensagem=mensagem_final,
         )

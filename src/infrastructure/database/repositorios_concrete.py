@@ -1089,16 +1089,20 @@ class RepositorioVendaSQLAlchemy(VendaRepository):
             model.desconto = venda.desconto
             model.cliente_id = venda.cliente_id
             if venda.pagamentos:
-                model.pagamentos.clear()
-                for pag in venda.pagamentos:
-                    pag_model = PagamentoVendaModel(
-                        id=pag.id,
-                        venda_id=venda.id,
-                        forma_pagamento=pag.forma_pagamento,
-                        valor=pag.valor,
-                        tenant_id=pag.tenant_id
-                    )
-                    model.pagamentos.append(pag_model)
+                existentes = {(p.id, p.forma_pagamento, p.valor) for p in model.pagamentos}
+                novos = {(p.id, p.forma_pagamento, p.valor) for p in venda.pagamentos}
+                if existentes != novos:
+                    model.pagamentos.clear()
+                    self.db.flush()
+                    for pag in venda.pagamentos:
+                        pag_model = PagamentoVendaModel(
+                            id=pag.id,
+                            venda_id=venda.id,
+                            forma_pagamento=pag.forma_pagamento,
+                            valor=pag.valor,
+                            tenant_id=pag.tenant_id
+                        )
+                        model.pagamentos.append(pag_model)
 
         self.db.flush()
         return self._to_entity(model)
@@ -1154,7 +1158,9 @@ class RepositorioFinanceiroLancamentoSQLAlchemy(FinanceiroLancamentoRepository):
             status_pagamento=model.status_pagamento,
             tenant_id=model.tenant_id,
             data_lancamento=model.data_lancamento,
-            data_pagamento=model.data_pagamento
+            data_pagamento=model.data_pagamento,
+            cliente_id=model.cliente_id,
+            venda_id=model.venda_id,
         )
 
     def salvar(self, lancamento: FinanceiroLancamento) -> FinanceiroLancamento:
@@ -1173,7 +1179,9 @@ class RepositorioFinanceiroLancamentoSQLAlchemy(FinanceiroLancamentoRepository):
                 status_pagamento=lancamento.status_pagamento,
                 tenant_id=lancamento.tenant_id,
                 data_lancamento=lancamento.data_lancamento,
-                data_pagamento=lancamento.data_pagamento
+                data_pagamento=lancamento.data_pagamento,
+                cliente_id=lancamento.cliente_id,
+                venda_id=lancamento.venda_id,
             )
             self.db.add(model)
         else:
@@ -1182,6 +1190,8 @@ class RepositorioFinanceiroLancamentoSQLAlchemy(FinanceiroLancamentoRepository):
             model.categoria = lancamento.categoria
             model.status_pagamento = lancamento.status_pagamento
             model.data_pagamento = lancamento.data_pagamento
+            model.cliente_id = lancamento.cliente_id
+            model.venda_id = lancamento.venda_id
 
         self.db.flush()
         return self._to_entity(model)
@@ -1213,9 +1223,18 @@ class RepositorioFinanceiroLancamentoSQLAlchemy(FinanceiroLancamentoRepository):
             query = query.filter(FinanceiroLancamentoModel.data_lancamento >= data_inicio)
         if data_fim:
             query = query.filter(FinanceiroLancamentoModel.data_lancamento <= data_fim)
-        
-        models = query.all()
+
+        models = query.order_by(FinanceiroLancamentoModel.data_lancamento.asc()).all()
         return [self._to_entity(m) for m in models]
+
+    def excluir(self, id: UUID, tenant_id: UUID) -> None:
+        self.db.info["tenant_id"] = tenant_id
+        model = self.db.query(FinanceiroLancamentoModel).filter(
+            FinanceiroLancamentoModel.id == id
+        ).first()
+        if model:
+            self.db.delete(model)
+            self.db.flush()
 
 
 class RepositorioDevolucaoSQLAlchemy(DevolucaoRepository):
@@ -1287,8 +1306,11 @@ class RepositorioDevolucaoSQLAlchemy(DevolucaoRepository):
                     condicao=item.condicao,
                     tenant_id=devolucao.tenant_id,
                 )
-                self.db.add(item_m)
+                model.itens.append(item_m)
         self.db.flush()
+        venda_model = self.db.get(VendaModel, devolucao.venda_id)
+        if venda_model is not None:
+            self.db.expire(venda_model, ["devolucoes"])
         return self._para_entidade(model)
 
     def obter_por_id(self, id: UUID, tenant_id: UUID) -> Devolucao | None:

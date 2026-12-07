@@ -214,10 +214,13 @@ def quitar_lancamento(
     exigir_acesso_loja(lancamento.loja_id, current_user)
 
     use_case = QuitarLancamentoFinanceiro(financeiro_repo=financeiro_repo)
-    output = use_case.executar(QuitarLancamentoInput(
-        lancamento_id=lancamento_id,
-        tenant_id=current_user.tenant_id,
-    ))
+    try:
+        output = use_case.executar(QuitarLancamentoInput(
+            lancamento_id=lancamento_id,
+            tenant_id=current_user.tenant_id,
+        ))
+    except DomainException as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     response_data = FinanceiroLancamentoResponse.model_validate(output.lancamento).model_dump(mode="json")
     salvar_idempotencia_depois(
         db=db,

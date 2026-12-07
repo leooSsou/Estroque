@@ -11,6 +11,9 @@ from src.domain.repositories.estoque_movimentacao_repository import EstoqueMovim
 from src.domain.repositories.estoque_saldo_repository import EstoqueSaldoRepository
 from src.domain.repositories.financeiro_lancamento_repository import FinanceiroLancamentoRepository
 from src.domain.repositories.venda_repository import VendaRepository
+from src.use_cases.financeiro.abate_crediario import (
+    abater_receitas_pendentes_crediario,
+)
 
 
 @dataclass(frozen=True)
@@ -57,6 +60,11 @@ class EstornarVenda:
         if venda.status in ("CANCELADA", "CANCELADO", "ESTORNADA"):
             raise ValueError(f"A venda #{venda.id} já se encontra {venda.status}.")
 
+        if venda.status in ("DEVOLVIDA", "PARCIALMENTE_DEVOLVIDA"):
+            raise ValueError(
+                f"A venda #{venda.id} já possui devolução registrada ({venda.status}) e não pode ser estornada integralmente."
+            )
+
         # 1. Devolve os produtos ao estoque com lock pessimista
         for item in venda.itens:
             saldo = self.saldo_repo.obter_por_loja_e_produto_com_lock(
@@ -93,17 +101,27 @@ class EstornarVenda:
             )
             self.movimentacao_repo.salvar(mov)
 
-        # 2. Se houver crediário, recompõe o saldo devedor do cliente
+        # 2. Se houver crediário ou crédito em loja, recompõe o saldo do cliente
         valor_crediario = 0.0
+        valor_credito_loja = 0.0
         if venda.pagamentos:
-            valor_crediario = sum(p.valor for p in venda.pagamentos if p.forma_pagamento == "CREDIARIO")
+            valor_crediario = round(sum(p.valor for p in venda.pagamentos if p.forma_pagamento == "CREDIARIO"), 2)
+            valor_credito_loja = round(sum(p.valor for p in venda.pagamentos if p.forma_pagamento == "CREDITO_LOJA"), 2)
         elif venda.forma_pagamento == "CREDIARIO":
-            valor_crediario = venda.valor_total
+            valor_crediario = round(venda.valor_total, 2)
+        elif venda.forma_pagamento == "CREDITO_LOJA":
+            valor_credito_loja = round(venda.valor_total, 2)
 
-        if valor_crediario > 0 and venda.cliente_id:
-            cliente = self.cliente_repo.obter_por_id(venda.cliente_id, input_data.tenant_id)
+        valor_crediario_abatido = valor_crediario
+        if (valor_crediario > 0 or valor_credito_loja > 0) and venda.cliente_id:
+            if hasattr(self.cliente_repo, "obter_por_id_com_lock"):
+                cliente = self.cliente_repo.obter_por_id_com_lock(venda.cliente_id, input_data.tenant_id)
+            else:
+                cliente = self.cliente_repo.obter_por_id(venda.cliente_id, input_data.tenant_id)
             if cliente:
-                novo_saldo_devedor = max(0.0, cliente.saldo_devedor_crediario - valor_crediario)
+                novo_saldo_devedor = max(0.0, round(cliente.saldo_devedor_crediario - valor_crediario, 2))
+                valor_crediario_abatido = round(cliente.saldo_devedor_crediario - novo_saldo_devedor, 2)
+                novo_credito_loja = round(getattr(cliente, "credito_loja", 0.0) + valor_credito_loja, 2)
                 cliente_atualizado = Cliente(
                     id=cliente.id,
                     nome=cliente.nome,
@@ -113,6 +131,7 @@ class EstornarVenda:
                     ativo=cliente.ativo,
                     limite_credito=cliente.limite_credito,
                     saldo_devedor_crediario=novo_saldo_devedor,
+                    credito_loja=novo_credito_loja,
                 )
                 self.cliente_repo.salvar(cliente_atualizado)
 
@@ -133,16 +152,30 @@ class EstornarVenda:
         )
         venda_salva = self.venda_repo.salvar(venda_estornada)
 
-        # 4. Registra compensação financeira (DESPESA de estorno)
-        lancamento = FinanceiroLancamento(
-            loja_id=venda.loja_id,
-            tipo="DESPESA",
-            valor=venda.valor_total,
-            categoria="Estorno de Venda PDV",
-            status_pagamento="PAGO",
-            tenant_id=input_data.tenant_id,
-        )
-        self.financeiro_repo.salvar(lancamento)
+        # 4. Registra compensação financeira (abate pendente de crediário e estorna valor pago no caixa)
+        if valor_crediario_abatido > 0:
+            abater_receitas_pendentes_crediario(
+                financeiro_repo=self.financeiro_repo,
+                tenant_id=input_data.tenant_id,
+                loja_id=venda.loja_id,
+                valor_abate=valor_crediario_abatido,
+                cliente_id=venda.cliente_id,
+                venda_id=venda.id,
+            )
+
+        valor_pago_caixa = round(venda.valor_total - valor_crediario_abatido - valor_credito_loja, 2)
+        if valor_pago_caixa > 0:
+            lancamento = FinanceiroLancamento(
+                loja_id=venda.loja_id,
+                tipo="DESPESA",
+                valor=valor_pago_caixa,
+                categoria="Estorno de Venda PDV",
+                status_pagamento="PAGO",
+                tenant_id=input_data.tenant_id,
+                cliente_id=venda.cliente_id,
+                venda_id=venda.id,
+            )
+            self.financeiro_repo.salvar(lancamento)
 
         return EstornarVendaOutput(
             venda=venda_salva,
