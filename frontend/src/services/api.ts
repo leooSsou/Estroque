@@ -132,6 +132,14 @@ class ApiClient {
     return this.token;
   }
 
+  private isAuthenticatedRealSession(): boolean {
+    return Boolean(
+      this.token &&
+        this.token !== 'mock-demo-token-preview-estroque' &&
+        !this.token.startsWith('mock-jwt-token-')
+    );
+  }
+
   private async request<T>(
     endpoint: string,
     options: RequestInit = {}
@@ -385,6 +393,13 @@ class ApiClient {
         };
       });
     }
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error(
+        resProdutos.error && resProdutos.error !== 'BACKEND_OFFLINE'
+          ? resProdutos.error
+          : 'Erro ao carregar produtos do servidor.'
+      );
+    }
     return storage.getProdutos();
   }
 
@@ -439,6 +454,9 @@ class ApiClient {
         estoque_minimo: dados.estoque_minimo ?? 5,
       };
     }
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error('Falha de comunicação com o servidor. A operação não foi salva. Tente novamente.');
+    }
     return storage.addProduto(dados);
   }
 
@@ -469,6 +487,9 @@ class ApiClient {
       return res.data;
     }
 
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error('Falha de comunicação com o servidor. A operação não foi salva. Tente novamente.');
+    }
     return storage.createProdutoGrade(dados);
   }
 
@@ -545,11 +566,17 @@ class ApiClient {
       }),
     });
 
+    if (res.isBackend && res.error) {
+      throw new Error(res.error);
+    }
     if (res.data) {
       return {
         ...res.data,
         markup: rawMarkup > 0 && rawMarkup <= 5 ? Math.round(rawMarkup * 1000) / 10 : rawMarkup,
       };
+    }
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error('Falha de comunicação com o servidor. A operação não foi salva. Tente novamente.');
     }
     return storage.updateProduto(id, updates);
   }
@@ -716,12 +743,49 @@ class ApiClient {
     if (idx === -1) throw new Error('Cliente não encontrado.');
     clientes[idx].saldo_devedor_crediario = Math.max(0, Number((clientes[idx].saldo_devedor_crediario - valor).toFixed(2)));
     localStorage.setItem('estroque_clientes', JSON.stringify(clientes));
+
+    // Abate receitas pendentes de crediário em ordem cronológica (FIFO) no storage offline
+    const listaFin = storage.getFinanceiro();
+    const isPendenteCrediario = (l: FinanceiroLancamento) =>
+      l.tipo === 'RECEITA' &&
+      l.status_pagamento === 'PENDENTE' &&
+      (l.categoria === 'Venda de Produtos' || l.categoria.startsWith('Venda PDV'));
+    const pendentesOrdenados = [
+      ...listaFin
+        .filter((l) => isPendenteCrediario(l) && l.cliente_id === clienteId)
+        .sort((a, b) => new Date(a.data_lancamento).getTime() - new Date(b.data_lancamento).getTime()),
+      ...listaFin
+        .filter((l) => isPendenteCrediario(l) && !l.cliente_id && l.loja_id === lojaId)
+        .sort((a, b) => new Date(a.data_lancamento).getTime() - new Date(b.data_lancamento).getTime()),
+    ];
+    let restanteAbate = Number(valor.toFixed(2));
+    const idsExcluidos = new Set<string>();
+    const valoresAtualizados = new Map<string, number>();
+    for (const pendente of pendentesOrdenados) {
+      if (restanteAbate <= 0) break;
+      const saldoRestante = Number((pendente.valor - restanteAbate).toFixed(2));
+      if (saldoRestante <= 0) {
+        restanteAbate = Number((restanteAbate - pendente.valor).toFixed(2));
+        idsExcluidos.add(pendente.id);
+      } else {
+        valoresAtualizados.set(pendente.id, saldoRestante);
+        restanteAbate = 0;
+      }
+    }
+    if (idsExcluidos.size > 0 || valoresAtualizados.size > 0) {
+      const listaAtualizada = listaFin
+        .filter((l) => !idsExcluidos.has(l.id))
+        .map((l) => (valoresAtualizados.has(l.id) ? { ...l, valor: valoresAtualizados.get(l.id)! } : l));
+      localStorage.setItem('estroque_saas_financeiro', JSON.stringify(listaAtualizada));
+    }
+
     storage.addLancamentoFinanceiro({
       loja_id: lojaId,
       tipo: 'RECEITA',
       valor,
       categoria: 'Recebimento de Crediário',
       status_pagamento: 'PAGO',
+      cliente_id: clienteId,
       descricao: `Recebimento Crediário - ${clientes[idx].nome}`,
     });
     return clientes[idx];
@@ -839,6 +903,9 @@ class ApiClient {
       throw new Error(res.error);
     }
     if (res.data) return res.data;
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error('Falha de comunicação com o servidor. A operação não foi salva. Tente novamente.');
+    }
     return storage.registrarVenda(dados);
   }
 
@@ -850,6 +917,9 @@ class ApiClient {
       throw new Error(res.error);
     }
     if (res.data) return res.data;
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error('Falha de comunicação com o servidor. A operação não foi salva. Tente novamente.');
+    }
     return storage.estornarVenda(id);
   }
 
@@ -862,6 +932,9 @@ class ApiClient {
       throw new Error(res.error);
     }
     if (res.data) return res.data;
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error('Falha de comunicação com o servidor. A operação não foi salva. Tente novamente.');
+    }
     return storage.devolverVenda(id, payload);
   }
 

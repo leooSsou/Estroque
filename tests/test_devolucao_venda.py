@@ -281,6 +281,13 @@ def test_devolucao_com_abatimento_no_crediario(client: TestClient):
     res_cli_pos = client.get(f"/clientes/{ctx['cliente_id']}", headers=ctx["headers_dono"])
     assert res_cli_pos.json()["saldo_devedor_crediario"] == 120.0
 
+    # Lançamento pendente de crediário no financeiro também deve ser abatido para R$ 120
+    res_fin = client.get(f"/financeiro/lancamentos?loja_id={ctx['loja_id']}&tipo=RECEITA", headers=ctx["headers_dono"])
+    assert res_fin.status_code == 200
+    pendentes = [x for x in res_fin.json() if x["status_pagamento"] == "PENDENTE"]
+    assert len(pendentes) == 1
+    assert pendentes[0]["valor"] == 120.0
+
 
 def test_bloqueio_devolucao_em_excesso_e_venda_cancelada(client: TestClient):
     """
@@ -373,3 +380,62 @@ def test_item_avariado_nao_recompoe_estoque_vendavel(client: TestClient):
     saldos_pos = client.get("/estoque/saldos", headers=ctx["headers_gerente"]).json()
     s_cal_pos = next(s for s in saldos_pos if s["produto_id"] == ctx["prod2_id"])
     assert s_cal_pos["quantidade"] == 8
+
+
+def test_devolucao_abatimento_crediario_converte_excedente_em_credito_loja_e_respeita_desconto(client: TestClient):
+    ctx = setup_cenario_venda(client)
+
+    # Parte A: venda no crediário de R$ 120 -> cliente paga R$ 70 -> devolução com ABATIMENTO_CREDIARIO
+    # deve zerar dívida restante (R$ 50) e converter os R$ 70 excedentes em credito_loja.
+    res_venda_cred = client.post("/vendas", json={
+        "loja_id": ctx["loja_id"],
+        "cliente_id": ctx["cliente_id"],
+        "forma_pagamento": "CREDIARIO",
+        "desconto": 0.0,
+        "itens": [{"produto_id": ctx["prod2_id"], "quantidade": 1}],
+    }, headers=ctx["headers_gerente"])
+    assert res_venda_cred.status_code == 201
+    venda_cred = res_venda_cred.json()
+
+    res_rec = client.post(f"/clientes/{ctx['cliente_id']}/receber-crediario", json={
+        "loja_id": ctx["loja_id"],
+        "valor": 70.0,
+    }, headers=ctx["headers_gerente"])
+    assert res_rec.status_code == 200
+    assert res_rec.json()["saldo_devedor_crediario"] == 50.0
+
+    res_dev_cred = client.post(f"/vendas/{venda_cred['id']}/devolver", json={
+        "tipo": "DEVOLUCAO",
+        "tipo_resolucao": "ABATIMENTO_CREDIARIO",
+        "motivo": "Devolução após pagamento parcial",
+        "itens": [{"item_venda_id": venda_cred["itens"][0]["id"], "quantidade": 1, "retornar_ao_estoque": True}],
+    }, headers=ctx["headers_gerente"])
+    assert res_dev_cred.status_code == 201
+
+    cli_pos = client.get(f"/clientes/{ctx['cliente_id']}", headers=ctx["headers_dono"]).json()
+    assert cli_pos["saldo_devedor_crediario"] == 0.0
+    assert cli_pos["credito_loja"] == 70.0
+
+    lancs_fin = client.get(f"/financeiro/lancamentos?loja_id={ctx['loja_id']}&tipo=RECEITA", headers=ctx["headers_dono"]).json()
+    assert [x for x in lancs_fin if x["status_pagamento"] == "PENDENTE"] == []
+
+    # Parte B: venda PIX de 2 calças (bruto R$ 240) com desconto de R$ 40 (líquido R$ 200) ->
+    # devolução de 1 calça deve restituir valor proporcional líquido (R$ 100.00), não R$ 120.00.
+    res_venda_desc = client.post("/vendas", json={
+        "loja_id": ctx["loja_id"],
+        "forma_pagamento": "PIX",
+        "desconto": 40.0,
+        "itens": [{"produto_id": ctx["prod2_id"], "quantidade": 2}],
+    }, headers=ctx["headers_gerente"])
+    assert res_venda_desc.status_code == 201
+    venda_desc = res_venda_desc.json()
+    assert venda_desc["valor_total"] == 200.0
+
+    res_dev_desc = client.post(f"/vendas/{venda_desc['id']}/devolver", json={
+        "tipo": "DEVOLUCAO",
+        "tipo_resolucao": "REEMBOLSO_CAIXA",
+        "motivo": "Devolução parcial de venda com desconto",
+        "itens": [{"item_venda_id": venda_desc["itens"][0]["id"], "quantidade": 1, "retornar_ao_estoque": True}],
+    }, headers=ctx["headers_gerente"])
+    assert res_dev_desc.status_code == 201
+    assert res_dev_desc.json()["valor_total"] == 100.0
