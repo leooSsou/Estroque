@@ -504,3 +504,84 @@ def test_estorno_crediario_duas_vendas_com_pagamento_parcial_mantem_paridade(cli
     assert len(estornos) == 0
 
 
+def test_estorno_crediario_v1_ja_quitada_abate_v2_do_mesmo_cliente(client: TestClient) -> None:
+    token = registrar_e_autenticar(client, "EstornoCredQuitada", gerar_cnpj_valido())
+    headers = {"Authorization": f"Bearer {token}"}
+
+    res_loja = client.post("/lojas/", json={
+        "nome": "Loja Cred Quitada",
+        "cnpj": gerar_cnpj_valido(),
+        "endereco": "Rua Quitada, 300",
+    }, headers=headers)
+    assert res_loja.status_code == 201
+    loja_id = res_loja.json()["id"]
+
+    res_prod = client.post("/produtos/", json={
+        "nome": "Hub USB-C",
+        "sku": "HUB-USBC-01",
+        "preco_custo": 50.0,
+        "preco_venda": 100.0,
+        "markup": 1.0,
+    }, headers=headers)
+    assert res_prod.status_code == 201
+    prod_id = res_prod.json()["id"]
+
+    client.post("/estoque/movimentar", json={
+        "loja_id": loja_id,
+        "produto_id": prod_id,
+        "tipo": "ENTRADA",
+        "quantidade": 10,
+        "motivo": "Estoque inicial",
+    }, headers=headers)
+
+    res_cli = client.post("/clientes/", json={
+        "nome": "Camila Rocha",
+        "email": "camila@rocha.com",
+        "documento": "12345678909",
+        "limite_credito": 500.0,
+    }, headers=headers)
+    assert res_cli.status_code == 201
+    cli_id = res_cli.json()["id"]
+
+    # 1. Duas vendas de R$ 100.00 no crediário (dívida total = R$ 200.00)
+    res_v1 = client.post("/vendas", json={
+        "loja_id": loja_id,
+        "cliente_id": cli_id,
+        "forma_pagamento": "CREDIARIO",
+        "desconto": 0.0,
+        "itens": [{"produto_id": prod_id, "quantidade": 1}],
+    }, headers=headers)
+    assert res_v1.status_code == 201
+    v1_id = res_v1.json()["id"]
+
+    res_v2 = client.post("/vendas", json={
+        "loja_id": loja_id,
+        "cliente_id": cli_id,
+        "forma_pagamento": "CREDIARIO",
+        "desconto": 0.0,
+        "itens": [{"produto_id": prod_id, "quantidade": 1}],
+    }, headers=headers)
+    assert res_v2.status_code == 201
+
+    # 2. Cliente paga R$ 100.00 -> remove pendente de v1, mantendo apenas v2 pendente (R$ 100.00)
+    res_rec = client.post(f"/clientes/{cli_id}/receber-crediario", json={
+        "loja_id": loja_id,
+        "valor": 100.0,
+    }, headers=headers)
+    assert res_rec.status_code == 200
+    assert res_rec.json()["saldo_devedor_crediario"] == 100.0
+
+    # 3. Estorna v1 (R$ 100.00) -> saldo_devedor vai a 0.0 e pendente de v2 também é abatido a 0
+    res_est = client.post(f"/vendas/{v1_id}/estornar", headers=headers)
+    assert res_est.status_code == 200
+
+    cli_pos = client.get(f"/clientes/{cli_id}", headers=headers).json()
+    assert cli_pos["saldo_devedor_crediario"] == 0.0
+
+    lancs = client.get(f"/financeiro/lancamentos?loja_id={loja_id}", headers=headers).json()
+    pendentes = [x for x in lancs if x["tipo"] == "RECEITA" and x["status_pagamento"] == "PENDENTE"]
+    estornos = [x for x in lancs if x["categoria"] == "Estorno de Venda PDV"]
+    assert len(pendentes) == 0
+    assert len(estornos) == 0
+
+
