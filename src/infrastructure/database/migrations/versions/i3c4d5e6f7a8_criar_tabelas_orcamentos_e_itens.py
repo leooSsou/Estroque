@@ -1,7 +1,7 @@
 """criar_tabelas_orcamentos_e_itens
 
-Revision ID: h2b3c4d5e6f7
-Revises: g1a2b3c4d5e6
+Revision ID: i3c4d5e6f7a8
+Revises: h2b3c4d5e6f7
 Create Date: 2026-12-06 19:54:00.000000
 
 """
@@ -11,8 +11,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = 'h2b3c4d5e6f7'
-down_revision: str | Sequence[str] | None = 'g1a2b3c4d5e6'
+revision: str = 'i3c4d5e6f7a8'
+down_revision: str | Sequence[str] | None = 'h2b3c4d5e6f7'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -65,9 +65,34 @@ def upgrade() -> None:
     )
     op.create_index('ix_itens_orcamento_orcamento_id', 'itens_orcamento', ['orcamento_id'], unique=False)
 
+    bind = op.get_bind()
+    if bind.dialect.name == 'postgresql':
+        for tabela in ('orcamentos', 'itens_orcamento'):
+            op.execute(f"ALTER TABLE {tabela} ENABLE ROW LEVEL SECURITY;")
+            op.execute(f"DROP POLICY IF EXISTS {tabela}_tenant_isolation_policy ON {tabela};")
+            op.execute(f"""
+                CREATE POLICY {tabela}_tenant_isolation_policy ON {tabela}
+                AS PERMISSIVE
+                FOR ALL
+                USING (
+                    current_setting('app.is_admin_saas', true) = 'true'
+                    OR tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+                )
+                WITH CHECK (
+                    current_setting('app.is_admin_saas', true) = 'true'
+                    OR tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid
+                );
+            """)
+
 
 def downgrade() -> None:
     """Downgrade schema."""
+    bind = op.get_bind()
+    if bind.dialect.name == 'postgresql':
+        for tabela in ('itens_orcamento', 'orcamentos'):
+            op.execute(f"DROP POLICY IF EXISTS {tabela}_tenant_isolation_policy ON {tabela};")
+            op.execute(f"ALTER TABLE {tabela} DISABLE ROW LEVEL SECURITY;")
+
     op.drop_index('ix_itens_orcamento_orcamento_id', table_name='itens_orcamento')
     op.drop_table('itens_orcamento')
     op.drop_index('ix_orcamentos_loja_id', table_name='orcamentos')

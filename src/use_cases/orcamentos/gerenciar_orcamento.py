@@ -96,6 +96,7 @@ def _resolver_cliente_e_itens(
 
     itens_entidade: list[ItemOrcamento] = []
     valor_bruto = 0.0
+    desconto_implicito_itens = 0.0
 
     for item_in in itens_input:
         if item_in.produto_id is not None:
@@ -103,16 +104,23 @@ def _resolver_cliente_e_itens(
             if not produto or not produto.ativo:
                 raise ProdutoNaoEncontradoException(str(item_in.produto_id))
             descricao = (item_in.descricao or "").strip() or produto.nome
-            preco_unitario = float(
-                item_in.preco_unitario if item_in.preco_unitario is not None else produto.preco_venda
+            preco_catalogo = float(produto.preco_venda)
+            preco_unitario = round(
+                float(item_in.preco_unitario if item_in.preco_unitario is not None else produto.preco_venda),
+                2,
             )
+            if preco_unitario < preco_catalogo:
+                desconto_implicito_itens = round(
+                    desconto_implicito_itens + round(item_in.quantidade * (preco_catalogo - preco_unitario), 2),
+                    2,
+                )
         else:
             descricao = (item_in.descricao or "").strip()
             if not descricao:
                 raise ValueError("A descrição é obrigatória para itens ou serviços avulsos.")
             if item_in.preco_unitario is None or item_in.preco_unitario <= 0:
                 raise ValueError("O preço unitário deve ser maior que zero para itens avulsos.")
-            preco_unitario = float(item_in.preco_unitario)
+            preco_unitario = round(float(item_in.preco_unitario), 2)
 
         subtotal = round(item_in.quantidade * preco_unitario, 2)
         valor_bruto += subtotal
@@ -133,13 +141,24 @@ def _resolver_cliente_e_itens(
     if desconto > valor_bruto:
         raise ValueError("O desconto não pode ser maior que o valor total bruto do orçamento.")
 
-    if desconto > 0 and usuario_role == "GERENTE":
-        desconto_maximo = round(valor_bruto * 0.30, 2)
-        if desconto > desconto_maximo:
-            raise ValueError(
-                f"Desconto de R$ {desconto:.2f} excede o limite permitido para o operador "
-                f"(máximo de 30% = R$ {desconto_maximo:.2f}). Descontos superiores exigem aprovação do Proprietário (DONO)."
-            )
+    if usuario_role == "GERENTE":
+        if desconto > 0:
+            desconto_maximo = round(valor_bruto * 0.30, 2)
+            if desconto > desconto_maximo:
+                raise ValueError(
+                    f"Desconto de R$ {desconto:.2f} excede o limite permitido para o operador "
+                    f"(máximo de 30% = R$ {desconto_maximo:.2f}). Descontos superiores exigem aprovação do Proprietário (DONO)."
+                )
+        if desconto_implicito_itens > 0:
+            base_referencia = round(valor_bruto + desconto_implicito_itens, 2)
+            desconto_efetivo = round(desconto + desconto_implicito_itens, 2)
+            limite_combinado = round(base_referencia * 0.30, 2)
+            if desconto_efetivo > limite_combinado:
+                raise ValueError(
+                    f"Redução total de R$ {desconto_efetivo:.2f} (preço negociado + desconto) excede o limite permitido "
+                    f"para o operador (máximo de 30% sobre o catálogo = R$ {limite_combinado:.2f}). "
+                    "Descontos superiores exigem aprovação do Proprietário (DONO)."
+                )
 
     valor_total = round(valor_bruto - desconto, 2)
     return nome_resolvido, itens_entidade, valor_bruto, valor_total

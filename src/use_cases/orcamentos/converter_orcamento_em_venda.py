@@ -3,7 +3,7 @@ from uuid import UUID
 
 from src.domain.entities.orcamento import Orcamento
 from src.domain.entities.venda import Venda
-from src.domain.exceptions.business import DomainException
+from src.domain.exceptions.business import ClienteNaoEncontradoException, DomainException
 from src.domain.repositories.cliente_repository import ClienteRepository
 from src.domain.repositories.estoque_movimentacao_repository import (
     EstoqueMovimentacaoRepository,
@@ -86,6 +86,12 @@ class ConverterOrcamentoEmVenda:
                 "Para converter em venda automaticamente, vincule todos os itens avulsos a um produto/serviço cadastrado no catálogo."
             )
 
+        cliente_id_final = input_data.cliente_id or orcamento.cliente_id
+        if cliente_id_final is not None:
+            cliente = self.cliente_repo.obter_por_id(cliente_id_final, input_data.tenant_id)
+            if not cliente or not cliente.ativo:
+                raise ClienteNaoEncontradoException(str(cliente_id_final))
+
         registrar_venda_uc = RegistrarVendaAdministrativa(
             venda_repo=self.venda_repo,
             financeiro_repo=self.financeiro_repo,
@@ -99,11 +105,15 @@ class ConverterOrcamentoEmVenda:
         venda_input = RegistrarVendaAdministrativaInput(
             loja_id=orcamento.loja_id,
             usuario_id=input_data.usuario_id,
-            cliente_id=input_data.cliente_id or orcamento.cliente_id,
+            cliente_id=cliente_id_final,
             forma_pagamento=input_data.forma_pagamento,
             desconto=orcamento.desconto,
             itens=[
-                RegistrarVendaItemInput(produto_id=item.produto_id, quantidade=item.quantidade)  # type: ignore[arg-type]
+                RegistrarVendaItemInput(
+                    produto_id=item.produto_id,  # type: ignore[arg-type]
+                    quantidade=item.quantidade,
+                    preco_unitario_override=item.preco_unitario,
+                )
                 for item in orcamento.itens
             ],
             tenant_id=input_data.tenant_id,

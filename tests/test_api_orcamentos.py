@@ -295,3 +295,221 @@ def test_orcamento_isolamento_multi_tenant_bola_e_desconto_gerente(
 
     res_starter = client.get("/orcamentos", headers=headers_b)
     assert res_starter.status_code == 403
+
+
+def test_converter_orcamento_preserva_preco_negociado_e_split_payment(client: TestClient) -> None:
+    """
+    Garante que ao converter um orçamento em venda, o valor unitário negociado no orçamento
+    seja preservado na venda (mesmo após alteração posterior no catálogo) e compatível com Split Payment.
+    """
+    token, _ = registrar_e_autenticar(client, "OrcPreco")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    loja_id = client.post(
+        "/lojas/",
+        json={"nome": "Loja Preco", "cnpj": gerar_cnpj_valido(), "endereco": "Rua Preco, 1"},
+        headers=headers,
+    ).json()["id"]
+
+    prod_id = client.post(
+        "/produtos/",
+        json={
+            "nome": "Bomba Piscina 1CV",
+            "sku": f"BMP-{uuid4().hex[:4]}",
+            "preco_custo": 500.0,
+            "preco_venda": 1000.0,
+            "markup": 100.0,
+        },
+        headers=headers,
+    ).json()["id"]
+
+    client.post(
+        "/estoque/movimentar",
+        json={"loja_id": loja_id, "produto_id": prod_id, "tipo": "ENTRADA", "quantidade": 5, "motivo": "Inicial"},
+        headers=headers,
+    )
+
+    # Cria orçamento com preço unitário negociado de R$ 850,00 (catálogo era R$ 1000,00) + R$ 50,00 de desconto -> R$ 1650,00
+    res_orc = client.post(
+        "/orcamentos",
+        json={
+            "loja_id": loja_id,
+            "cliente_nome": "Cliente Preco Negociado",
+            "desconto": 50.0,
+            "itens": [{"produto_id": prod_id, "quantidade": 2, "preco_unitario": 850.0}],
+        },
+        headers=headers,
+    )
+    assert res_orc.status_code == 201, res_orc.text
+    orc = res_orc.json()
+    assert orc["valor_bruto"] == 1700.0
+    assert orc["valor_total"] == 1650.0
+
+    # Simula reajuste posterior no catálogo para R$ 1200,00 antes de o cliente fechar a proposta
+    res_upd_prod = client.put(
+        f"/produtos/{prod_id}",
+        json={
+            "nome": "Bomba Piscina 1CV",
+            "preco_custo": 500.0,
+            "preco_venda": 1200.0,
+            "markup": 140.0,
+            "ativo": True,
+        },
+        headers=headers,
+    )
+    assert res_upd_prod.status_code == 200
+
+    # Converte usando Split Payment somando exatamente R$ 1650,00
+    res_conv = client.post(
+        f"/orcamentos/{orc['id']}/converter-venda",
+        json={
+            "pagamentos": [
+                {"forma_pagamento": "PIX", "valor": 1000.0},
+                {"forma_pagamento": "DINHEIRO", "valor": 650.0},
+            ]
+        },
+        headers=headers,
+    )
+    assert res_conv.status_code == 201, res_conv.text
+    conv = res_conv.json()
+    assert conv["venda"]["valor_total"] == 1650.0
+    assert conv["venda"]["itens"][0]["preco_unitario"] == 850.0
+    assert conv["orcamento"]["valor_total"] == 1650.0
+
+
+def test_gerente_bloqueado_burlar_desconto_30_por_cento_via_preco_unitario(
+    client: TestClient, db_session: Session
+) -> None:
+    """
+    Garante que o GERENTE não consiga burlar a trava de 30% de desconto reduzindo o preco_unitario
+    no orçamento abaixo do preço de catálogo.
+    """
+    token_dono, tenant_id = registrar_e_autenticar(client, "OrcGerDesc")
+    headers_dono = {"Authorization": f"Bearer {token_dono}"}
+
+    loja_id = client.post(
+        "/lojas/",
+        json={"nome": "Loja Gerente", "cnpj": gerar_cnpj_valido(), "endereco": "Rua Ger, 1"},
+        headers=headers_dono,
+    ).json()["id"]
+
+    prod_id = client.post(
+        "/produtos/",
+        json={
+            "nome": "Aquecedor Solar",
+            "sku": f"AQC-{uuid4().hex[:4]}",
+            "preco_custo": 50.0,
+            "preco_venda": 100.0,
+            "markup": 100.0,
+        },
+        headers=headers_dono,
+    ).json()["id"]
+
+    gerente = UsuarioModel(
+        nome="Gerente Orc",
+        email="gerente_bypass_orc@teste.com",
+        senha_hash="hash",
+        role="GERENTE",
+        tenant_id=UUID(tenant_id),
+        loja_atribuida_id=UUID(loja_id),
+    )
+    db_session.add(gerente)
+    db_session.commit()
+
+    token_ger = criar_token_acesso(sub=str(gerente.id), tenant_id=tenant_id, role="GERENTE")
+    headers_ger = {"Authorization": f"Bearer {token_ger}"}
+
+    # Tenta criar com preco_unitario=60.0 (40% abaixo do catálogo R$ 100,00) -> deve bloquear com 422
+    res_preco_baixo = client.post(
+        "/orcamentos",
+        json={
+            "loja_id": loja_id,
+            "cliente_nome": "Tentativa Bypass Preco",
+            "desconto": 0.0,
+            "itens": [{"produto_id": prod_id, "quantidade": 1, "preco_unitario": 60.0}],
+        },
+        headers=headers_ger,
+    )
+    assert res_preco_baixo.status_code == 422
+
+    # Tenta combinar preco_unitario=80.0 (20% abaixo) + desconto=15.0 (total 35% abaixo do catálogo) -> deve bloquear com 422
+    res_combinado = client.post(
+        "/orcamentos",
+        json={
+            "loja_id": loja_id,
+            "cliente_nome": "Tentativa Bypass Combinado",
+            "desconto": 15.0,
+            "itens": [{"produto_id": prod_id, "quantidade": 1, "preco_unitario": 80.0}],
+        },
+        headers=headers_ger,
+    )
+    assert res_combinado.status_code == 422
+
+
+def test_converter_orcamento_bloqueia_cliente_id_cross_tenant_ou_inexistente_no_pix(client: TestClient) -> None:
+    """
+    Garante que ao converter orçamento pagando à vista (PIX), informar um cliente_id
+    inexistente ou de outro tenant retorne 404 (BOLA) sem converter o orçamento.
+    """
+    token_a, _ = registrar_e_autenticar(client, "OrcBolaA")
+    headers_a = {"Authorization": f"Bearer {token_a}"}
+
+    token_b, _ = registrar_e_autenticar(client, "OrcBolaB")
+    headers_b = {"Authorization": f"Bearer {token_b}"}
+
+    loja_a = client.post(
+        "/lojas/",
+        json={"nome": "Loja BOLA A", "cnpj": gerar_cnpj_valido(), "endereco": "Rua A"},
+        headers=headers_a,
+    ).json()["id"]
+
+    prod_a = client.post(
+        "/produtos/",
+        json={"nome": "Produto BOLA", "sku": f"BOL-{uuid4().hex[:4]}", "preco_custo": 10.0, "preco_venda": 50.0, "markup": 400.0},
+        headers=headers_a,
+    ).json()["id"]
+
+    client.post(
+        "/estoque/movimentar",
+        json={"loja_id": loja_a, "produto_id": prod_a, "tipo": "ENTRADA", "quantidade": 5, "motivo": "Inicial"},
+        headers=headers_a,
+    )
+
+    cliente_b = client.post(
+        "/clientes/",
+        json={"nome": "Cliente Tenant B", "email": "cli_b_orc@teste.com", "documento": "52998224725"},
+        headers=headers_b,
+    ).json()["id"]
+
+    orc_a = client.post(
+        "/orcamentos",
+        json={
+            "loja_id": loja_a,
+            "cliente_nome": "Lead A",
+            "itens": [{"produto_id": prod_a, "quantidade": 1}],
+        },
+        headers=headers_a,
+    ).json()
+
+    # Tenta converter passando cliente_id de outro tenant (BOLA)
+    res_cross = client.post(
+        f"/orcamentos/{orc_a['id']}/converter-venda",
+        json={"forma_pagamento": "PIX", "cliente_id": cliente_b},
+        headers=headers_a,
+    )
+    assert res_cross.status_code == 404
+
+    # Tenta converter passando UUID inexistente
+    res_inexistente = client.post(
+        f"/orcamentos/{orc_a['id']}/converter-venda",
+        json={"forma_pagamento": "PIX", "cliente_id": str(uuid4())},
+        headers=headers_a,
+    )
+    assert res_inexistente.status_code == 404
+
+    # Orçamento deve continuar ABERTO e estoque intacto
+    orc_atual = client.get(f"/orcamentos/{orc_a['id']}", headers=headers_a).json()
+    assert orc_atual["status"] == "ABERTO"
+    assert orc_atual["venda_id"] is None
+    saldos = client.get(f"/estoque/saldos?loja_id={loja_a}", headers=headers_a).json()
+    assert saldos[0]["quantidade"] == 5
