@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import func, or_
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from src.domain.entities.auditoria_fisica import AuditoriaFisica, AuditoriaFisicaItem
 from src.domain.entities.cliente import Cliente
@@ -1449,21 +1449,44 @@ class RepositorioOrcamentoSQLAlchemy(OrcamentoRepository):
             model.observacoes = orcamento.observacoes
             model.venda_id = orcamento.venda_id
 
-            model.itens.clear()
-            self.db.flush()
-            for item in orcamento.itens:
-                model.itens.append(
-                    ItemOrcamentoModel(
-                        id=item.id,
-                        orcamento_id=orcamento.id,
-                        produto_id=item.produto_id,
-                        descricao=item.descricao,
-                        quantidade=item.quantidade,
-                        preco_unitario=item.preco_unitario,
-                        subtotal=item.subtotal or round(item.quantidade * item.preco_unitario, 2),
-                        tenant_id=orcamento.tenant_id,
-                    )
+            itens_atuais = [
+                (
+                    i.id,
+                    i.produto_id,
+                    i.descricao,
+                    i.quantidade,
+                    i.preco_unitario,
+                    i.subtotal,
                 )
+                for i in model.itens
+            ]
+            itens_novos = [
+                (
+                    item.id,
+                    item.produto_id,
+                    item.descricao,
+                    item.quantidade,
+                    item.preco_unitario,
+                    item.subtotal or round(item.quantidade * item.preco_unitario, 2),
+                )
+                for item in orcamento.itens
+            ]
+            if itens_atuais != itens_novos:
+                model.itens.clear()
+                self.db.flush()
+                for item in orcamento.itens:
+                    model.itens.append(
+                        ItemOrcamentoModel(
+                            id=item.id,
+                            orcamento_id=orcamento.id,
+                            produto_id=item.produto_id,
+                            descricao=item.descricao,
+                            quantidade=item.quantidade,
+                            preco_unitario=item.preco_unitario,
+                            subtotal=item.subtotal or round(item.quantidade * item.preco_unitario, 2),
+                            tenant_id=orcamento.tenant_id,
+                        )
+                    )
 
         self.db.flush()
         return self._to_entity(model)
@@ -1501,7 +1524,7 @@ class RepositorioOrcamentoSQLAlchemy(OrcamentoRepository):
         busca: str | None = None,
     ) -> list[Orcamento]:
         self.db.info["tenant_id"] = tenant_id
-        query = self.db.query(OrcamentoModel).options(joinedload(OrcamentoModel.itens))
+        query = self.db.query(OrcamentoModel).options(selectinload(OrcamentoModel.itens))
         if loja_id:
             query = query.filter(OrcamentoModel.loja_id == loja_id)
         if status:
@@ -1509,13 +1532,17 @@ class RepositorioOrcamentoSQLAlchemy(OrcamentoRepository):
         if cliente_id:
             query = query.filter(OrcamentoModel.cliente_id == cliente_id)
         if busca and busca.strip():
-            termo = f"%{busca.strip()}%"
+            busca_limpa = busca.strip()
+            termo = f"%{busca_limpa}%"
             condicoes = [
                 OrcamentoModel.cliente_nome.ilike(termo),
+                OrcamentoModel.cliente_telefone.ilike(termo),
                 OrcamentoModel.observacoes.ilike(termo),
             ]
-            if busca.strip().isdigit():
-                condicoes.append(OrcamentoModel.numero == int(busca.strip()))
+            if busca_limpa.isdigit():
+                num_busca = int(busca_limpa)
+                if 1 <= num_busca <= 2_147_483_647:
+                    condicoes.append(OrcamentoModel.numero == num_busca)
             query = query.filter(or_(*condicoes))
 
         models = query.order_by(OrcamentoModel.criado_em.desc()).all()
@@ -1523,6 +1550,8 @@ class RepositorioOrcamentoSQLAlchemy(OrcamentoRepository):
 
     def obter_proximo_numero(self, tenant_id: UUID) -> int:
         self.db.info["tenant_id"] = tenant_id
+        # Bloqueia o registro do tenant durante a transação para serializar a numeração no PostgreSQL
+        self.db.query(TenantModel.id).filter(TenantModel.id == tenant_id).with_for_update().first()
         max_num = (
             self.db.query(func.coalesce(func.max(OrcamentoModel.numero), 0))
             .filter(OrcamentoModel.tenant_id == tenant_id)

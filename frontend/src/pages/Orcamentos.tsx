@@ -16,8 +16,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { api } from '../services/api';
-import { buildOrcamentoWhatsAppUrl, printOrcamentoA4 } from '../services/orcamentoPrinter';
+import { api, generateUuid } from '../services/api';
+import { buildOrcamentoWhatsAppUrl, formatDateBR, printOrcamentoA4 } from '../services/orcamentoPrinter';
 import { Cliente, FormaPagamento, Orcamento, Produto, StatusOrcamento } from '../types';
 import { BentoCard } from '../components/common/BentoCard';
 import { StatCard } from '../components/common/StatCard';
@@ -43,7 +43,10 @@ const STATUS_BADGE: Record<StatusOrcamento, { label: string; variant: 'amber' | 
 function defaultValidadeDateInput(): string {
   const dt = new Date();
   dt.setDate(dt.getDate() + 7);
-  return dt.toISOString().slice(0, 10);
+  const year = dt.getFullYear();
+  const month = String(dt.getMonth() + 1).padStart(2, '0');
+  const day = String(dt.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 export const Orcamentos: React.FC = () => {
@@ -76,7 +79,15 @@ export const Orcamentos: React.FC = () => {
   const [convertModalTarget, setConvertModalTarget] = useState<Orcamento | null>(null);
   const [convertFormaPagamento, setConvertFormaPagamento] = useState<FormaPagamento>('PIX');
   const [convertClienteId, setConvertClienteId] = useState('');
+  const [convertIdempotencyKey, setConvertIdempotencyKey] = useState('');
   const [converting, setConverting] = useState(false);
+
+  const sellableProdutos = useMemo(() => {
+    const parentIds = new Set(
+      produtos.filter((p) => p.produto_pai_id).map((p) => p.produto_pai_id!)
+    );
+    return produtos.filter((p) => !parentIds.has(p.id));
+  }, [produtos]);
 
   const loadData = async () => {
     setLoading(true);
@@ -161,7 +172,7 @@ export const Orcamentos: React.FC = () => {
     setClienteNome(orc.cliente_nome);
     setClienteTelefone(orc.cliente_telefone || '');
     setDesconto(orc.desconto);
-    setValidadeDate(orc.validade_em ? orc.validade_em.slice(0, 10) : defaultValidadeDateInput());
+    setValidadeDate(orc.validade_em ? orc.validade_em.slice(0, 10) : '');
     setCondicoesPagamento(orc.condicoes_pagamento || '');
     setObservacoes(orc.observacoes || '');
     setDraftItens(
@@ -179,16 +190,21 @@ export const Orcamentos: React.FC = () => {
 
   const handleClienteSelect = (id: string) => {
     setClienteId(id);
+    if (!id) {
+      setClienteNome('');
+      setClienteTelefone('');
+      return;
+    }
     const cli = clientes.find((c) => c.id === id);
     if (cli) {
       setClienteNome(cli.nome);
-      if (cli.telefone) setClienteTelefone(cli.telefone);
+      setClienteTelefone(cli.telefone || '');
     }
   };
 
   const handleAddCatalogProduct = () => {
     if (!selectedProdutoId) return;
-    const prod = produtos.find((p) => p.id === selectedProdutoId);
+    const prod = sellableProdutos.find((p) => p.id === selectedProdutoId);
     if (!prod) return;
 
     setDraftItens((prev) => {
@@ -201,7 +217,7 @@ export const Orcamentos: React.FC = () => {
       return [
         ...prev,
         {
-          key: crypto.randomUUID(),
+          key: generateUuid(),
           produto_id: prod.id,
           descricao: prod.nome,
           quantidade: 1,
@@ -216,7 +232,7 @@ export const Orcamentos: React.FC = () => {
     setDraftItens((prev) => [
       ...prev,
       {
-        key: crypto.randomUUID(),
+        key: generateUuid(),
         produto_id: null,
         descricao: '',
         quantidade: 1,
@@ -322,17 +338,26 @@ export const Orcamentos: React.FC = () => {
     setConvertModalTarget(orc);
     setConvertFormaPagamento('PIX');
     setConvertClienteId(orc.cliente_id || '');
+    setConvertIdempotencyKey(generateUuid());
   };
 
   const handleConfirmConvert = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!convertModalTarget) return;
+    if ((convertFormaPagamento === 'CREDIARIO' || convertFormaPagamento === 'CREDITO_LOJA') && !convertClienteId) {
+      toast.error('Selecione um cliente cadastrado para esta forma de pagamento.');
+      return;
+    }
     setConverting(true);
     try {
-      const res = await api.converterOrcamentoEmVenda(convertModalTarget.id, {
-        forma_pagamento: convertFormaPagamento,
-        cliente_id: convertClienteId || null,
-      });
+      const res = await api.converterOrcamentoEmVenda(
+        convertModalTarget.id,
+        {
+          forma_pagamento: convertFormaPagamento,
+          cliente_id: convertClienteId || null,
+        },
+        convertIdempotencyKey || undefined
+      );
       toast.success(res.mensagem);
       setConvertModalTarget(null);
       await loadData();
@@ -491,7 +516,7 @@ export const Orcamentos: React.FC = () => {
                             {o.itens.length} {o.itens.length === 1 ? 'item' : 'itens'}
                           </td>
                           <td className="py-3.5 px-4 text-center text-xs text-slate-400 whitespace-nowrap">
-                            {o.validade_em ? new Date(o.validade_em).toLocaleDateString('pt-BR') : '-'}
+                            {formatDateBR(o.validade_em)}
                           </td>
                           <td className="py-3.5 px-4 text-center whitespace-nowrap">
                             <Badge variant={badge.variant}>{badge.label}</Badge>
@@ -512,7 +537,7 @@ export const Orcamentos: React.FC = () => {
                               <a
                                 href={buildOrcamentoWhatsAppUrl(o, activeLoja?.nome)}
                                 target="_blank"
-                                rel="noreferrer"
+                                rel="noopener noreferrer"
                                 className="p-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 transition-all"
                                 title="Enviar resumo no WhatsApp"
                               >
@@ -588,12 +613,12 @@ export const Orcamentos: React.FC = () => {
                         <div className="font-bold text-sm text-white">{o.cliente_nome}</div>
                         <div className="text-xs text-slate-400">
                           {o.itens.length} {o.itens.length === 1 ? 'item' : 'itens'} • Validade:{' '}
-                          {o.validade_em ? new Date(o.validade_em).toLocaleDateString('pt-BR') : '-'}
+                          {formatDateBR(o.validade_em)}
                         </div>
                       </div>
-                      <div className="flex items-center justify-between pt-2 border-t border-white/[0.14]">
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.14] flex-wrap">
                         <span className="text-base font-bold text-emerald-400">R$ {formatMoney(o.valor_total)}</span>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <button
                             type="button"
                             onClick={() => printOrcamentoA4(o, activeLoja)}
@@ -605,20 +630,48 @@ export const Orcamentos: React.FC = () => {
                           <a
                             href={buildOrcamentoWhatsAppUrl(o, activeLoja?.nome)}
                             target="_blank"
-                            rel="noreferrer"
+                            rel="noopener noreferrer"
                             className="p-2 rounded-lg bg-emerald-500/15 text-emerald-400"
                             title="WhatsApp"
                           >
                             <MessageCircle className="w-4 h-4" />
                           </a>
                           {canModify && (
-                            <button
-                              type="button"
-                              onClick={() => openConvertModal(o)}
-                              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold"
-                            >
-                              Vender
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(o)}
+                                className="p-2 rounded-lg bg-white/[0.06] text-slate-200"
+                                title="Editar orçamento"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              {o.status === 'ABERTO' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleAlterarStatus(o, 'APROVADO')}
+                                  className="p-2 rounded-lg bg-blue-500/15 text-blue-400"
+                                  title="Marcar como Aprovado"
+                                >
+                                  <CheckCircle2 className="w-4 h-4" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => openConvertModal(o)}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold"
+                              >
+                                Vender
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleAlterarStatus(o, 'CANCELADO')}
+                                className="p-2 rounded-lg bg-rose-500/15 text-rose-400"
+                                title="Cancelar orçamento"
+                              >
+                                <XCircle className="w-4 h-4" />
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>
@@ -708,7 +761,7 @@ export const Orcamentos: React.FC = () => {
                   onChange={(val) => setSelectedProdutoId(val)}
                   options={[
                     { value: '', label: 'Selecionar produto do catálogo...' },
-                    ...produtos.map((p) => {
+                    ...sellableProdutos.map((p) => {
                       const est = activeLoja?.id
                         ? p.estoque_por_loja?.[activeLoja.id] ?? p.estoque_total ?? 0
                         : p.estoque_total ?? 0;
@@ -908,25 +961,37 @@ export const Orcamentos: React.FC = () => {
               </label>
               <Select
                 value={convertFormaPagamento}
-                onChange={(val) => setConvertFormaPagamento(val as FormaPagamento)}
+                onChange={(val) => {
+                  setConvertFormaPagamento(val as FormaPagamento);
+                  setConvertIdempotencyKey(generateUuid());
+                }}
                 options={[
                   { value: 'PIX', label: 'PIX' },
                   { value: 'DINHEIRO', label: 'Dinheiro' },
                   { value: 'CARTAO_CREDITO', label: 'Cartão de Crédito' },
                   { value: 'CARTAO_DEBITO', label: 'Cartão de Débito' },
                   { value: 'CREDIARIO', label: 'Crediário (Fiado)' },
+                  { value: 'CREDITO_LOJA', label: 'Vale-Crédito (Crédito em Loja)' },
                 ]}
               />
             </div>
 
-            {(convertFormaPagamento === 'CREDIARIO' || !convertModalTarget.cliente_id) && (
+            {(convertFormaPagamento === 'CREDIARIO' ||
+              convertFormaPagamento === 'CREDITO_LOJA' ||
+              !convertModalTarget.cliente_id) && (
               <div>
                 <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">
-                  Vincular Cliente Cadastrado {convertFormaPagamento === 'CREDIARIO' ? '*' : '(Opcional)'}
+                  Vincular Cliente Cadastrado{' '}
+                  {convertFormaPagamento === 'CREDIARIO' || convertFormaPagamento === 'CREDITO_LOJA'
+                    ? '*'
+                    : '(Opcional)'}
                 </label>
                 <Select
                   value={convertClienteId}
-                  onChange={(val) => setConvertClienteId(val)}
+                  onChange={(val) => {
+                    setConvertClienteId(val);
+                    setConvertIdempotencyKey(generateUuid());
+                  }}
                   options={[
                     { value: '', label: '-- Sem cliente vinculado --' },
                     ...clientes.map((c) => ({ value: c.id, label: c.nome })),

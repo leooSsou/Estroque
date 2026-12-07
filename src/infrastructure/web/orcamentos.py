@@ -3,6 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
+from src.domain.entities.orcamento import STATUS_ORCAMENTO_VALIDOS
 from src.domain.entities.usuario import Usuario
 from src.domain.exceptions.business import (
     ClienteNaoEncontradoException,
@@ -86,6 +87,7 @@ def criar_orcamento(
         cliente_telefone=request.cliente_telefone,
         desconto=request.desconto,
         validade_em=request.validade_em,
+        validade_informada="validade_em" in request.model_fields_set,
         condicoes_pagamento=request.condicoes_pagamento,
         observacoes=request.observacoes,
         usuario_role=current_user.role,
@@ -123,9 +125,20 @@ def listar_orcamentos(
     """
     Lista orçamentos do tenant respeitando isolamento de filial para GERENTE.
     """
+    if status_filtro is not None and status_filtro not in STATUS_ORCAMENTO_VALIDOS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Status de orçamento inválido: '{status_filtro}'.",
+        )
+
     if loja_id:
         exigir_acesso_loja(loja_id, current_user)
     elif current_user.role == "GERENTE":
+        if not current_user.loja_atribuida_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Acesso negado: Gerente não possui loja física atribuída.",
+            )
         loja_id = current_user.loja_atribuida_id
 
     use_case = ListarOrcamentos(orcamento_repo=RepositorioOrcamentoSQLAlchemy(db))
@@ -188,6 +201,7 @@ def atualizar_orcamento(
         cliente_telefone=request.cliente_telefone,
         desconto=request.desconto,
         validade_em=request.validade_em,
+        validade_informada="validade_em" in request.model_fields_set,
         condicoes_pagamento=request.condicoes_pagamento,
         observacoes=request.observacoes,
         usuario_role=current_user.role,
@@ -261,6 +275,12 @@ def converter_orcamento_em_venda(
     Converte um orçamento em venda real no PDV, baixando estoque e lançando receita no financeiro.
     Suporta Idempotency-Key para evitar duplicidade em retentativas.
     """
+    orcamento_repo = RepositorioOrcamentoSQLAlchemy(db)
+    existente = orcamento_repo.obter_por_id(orcamento_id, current_user.tenant_id)
+    if not existente:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Orçamento não encontrado.")
+    exigir_acesso_loja(existente.loja_id, current_user)
+
     rota_chave = f"/orcamentos/{orcamento_id}/converter-venda"
     corpo_dict = request.model_dump(mode="json")
     cache_response = processar_idempotencia_antes(
@@ -272,12 +292,6 @@ def converter_orcamento_em_venda(
     )
     if cache_response is not None:
         return ConverterOrcamentoResponse.model_validate(cache_response)
-
-    orcamento_repo = RepositorioOrcamentoSQLAlchemy(db)
-    existente = orcamento_repo.obter_por_id(orcamento_id, current_user.tenant_id)
-    if not existente:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Orçamento não encontrado.")
-    exigir_acesso_loja(existente.loja_id, current_user)
 
     use_case = ConverterOrcamentoEmVenda(
         orcamento_repo=orcamento_repo,

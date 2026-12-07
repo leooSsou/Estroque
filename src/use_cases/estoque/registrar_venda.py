@@ -300,7 +300,7 @@ class RegistrarVendaAdministrativa:
         #    Pagamentos em CREDITO_LOJA consomem saldo já recebido anteriormente (devolução),
         #    portanto não geram nova receita no livro-caixa.
         for pag in venda_salva.pagamentos:
-            if pag.forma_pagamento == "CREDITO_LOJA":
+            if pag.forma_pagamento == "CREDITO_LOJA" or pag.valor <= 0:
                 continue
             status_pagamento = "PENDENTE" if pag.forma_pagamento == "CREDIARIO" else "PAGO"
             lancamento = FinanceiroLancamento(

@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from uuid import UUID
 
 from src.domain.entities.orcamento import Orcamento
@@ -80,6 +81,18 @@ class ConverterOrcamentoEmVenda:
             raise DomainException(f"Orçamento #{orcamento.numero} já foi convertido em venda.")
         if orcamento.status == "CANCELADO":
             raise DomainException(f"Orçamento #{orcamento.numero} está cancelado e não pode ser convertido.")
+
+        if orcamento.validade_em is not None:
+            validade_utc = (
+                orcamento.validade_em
+                if orcamento.validade_em.tzinfo is not None
+                else orcamento.validade_em.replace(tzinfo=timezone.utc)
+            )
+            if validade_utc < datetime.now(timezone.utc):
+                raise DomainException(
+                    f"Orçamento #{orcamento.numero} está vencido e não pode ser convertido. "
+                    "Atualize a validade antes de fechar a venda."
+                )
 
         if any(item.produto_id is None for item in orcamento.itens):
             raise DomainException(

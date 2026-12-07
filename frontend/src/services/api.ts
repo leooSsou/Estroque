@@ -73,6 +73,24 @@ function isJwtExpired(token: string): boolean {
   }
 }
 
+export function generateUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
 class ApiClient {
   private token: string | null = null;
   private onUnauthorizedCallback?: () => void;
@@ -1410,12 +1428,13 @@ class ApiClient {
 
   async converterOrcamentoEmVenda(
     orcamentoId: string,
-    payload: ConverterOrcamentoPayload
+    payload: ConverterOrcamentoPayload,
+    idempotencyKey?: string
   ): Promise<ConverterOrcamentoResponse> {
     const res = await this.request<ConverterOrcamentoResponse>(`/orcamentos/${orcamentoId}/converter-venda`, {
       method: 'POST',
       headers: {
-        'Idempotency-Key': crypto.randomUUID(),
+        'Idempotency-Key': idempotencyKey || generateUuid(),
       },
       body: JSON.stringify(payload),
     });

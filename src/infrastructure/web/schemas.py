@@ -856,8 +856,10 @@ class TurnoFechadoHistoricoResponse(BaseModel):
 class ItemOrcamentoRequest(BaseModel):
     produto_id: UUID | None = Field(default=None, description="ID do produto do catálogo (opcional para item avulso).")
     descricao: str | None = Field(default=None, max_length=180, description="Descrição do item ou serviço avulso.")
-    quantidade: int = Field(..., gt=0, description="Quantidade orçada.")
-    preco_unitario: float | None = Field(default=None, gt=0, description="Preço unitário (usa preço do produto se omitido).")
+    quantidade: int = Field(..., gt=0, le=2_147_483_647, description="Quantidade orçada.")
+    preco_unitario: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False, description="Preço unitário (usa preço do produto se omitido)."
+    )
 
 
 class OrcamentoCreateRequest(BaseModel):
@@ -865,7 +867,7 @@ class OrcamentoCreateRequest(BaseModel):
     cliente_id: UUID | None = Field(default=None, description="ID do cliente cadastrado (opcional).")
     cliente_nome: str | None = Field(default=None, max_length=120, description="Nome do cliente ou lead avulso.")
     cliente_telefone: str | None = Field(default=None, max_length=30, description="Telefone/WhatsApp do cliente.")
-    desconto: float = Field(default=0.0, ge=0.0, description="Valor do desconto em reais.")
+    desconto: float = Field(default=0.0, ge=0.0, allow_inf_nan=False, description="Valor do desconto em reais.")
     validade_em: datetime | None = Field(default=None, description="Data de validade da proposta.")
     condicoes_pagamento: str | None = Field(default=None, max_length=255, description="Condições comerciais e prazos.")
     observacoes: str | None = Field(default=None, max_length=2000, description="Observações gerais e garantias.")
@@ -876,7 +878,7 @@ class OrcamentoUpdateRequest(BaseModel):
     cliente_id: UUID | None = Field(default=None, description="ID do cliente cadastrado (opcional).")
     cliente_nome: str | None = Field(default=None, max_length=120, description="Nome do cliente ou lead avulso.")
     cliente_telefone: str | None = Field(default=None, max_length=30, description="Telefone/WhatsApp do cliente.")
-    desconto: float = Field(default=0.0, ge=0.0, description="Valor do desconto em reais.")
+    desconto: float = Field(default=0.0, ge=0.0, allow_inf_nan=False, description="Valor do desconto em reais.")
     validade_em: datetime | None = Field(default=None, description="Data de validade da proposta.")
     condicoes_pagamento: str | None = Field(default=None, max_length=255, description="Condições comerciais e prazos.")
     observacoes: str | None = Field(default=None, max_length=2000, description="Observações gerais e garantias.")

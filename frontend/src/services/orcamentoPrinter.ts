@@ -13,12 +13,21 @@ function formatMoney(val: number): string {
   return val.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
+export function formatDateBR(iso?: string | null, fallback: string = '-'): string {
+  if (!iso) return fallback;
+  const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    return `${match[3]}/${match[2]}/${match[1]}`;
+  }
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return fallback;
+  return dt.toLocaleDateString('pt-BR');
+}
+
 export function generateOrcamentoA4HTML(orcamento: Orcamento, loja?: Loja | null): string {
   const numeroFmt = String(orcamento.numero).padStart(4, '0');
-  const dataCriacao = new Date(orcamento.criado_em).toLocaleDateString('pt-BR');
-  const validadeFmt = orcamento.validade_em
-    ? new Date(orcamento.validade_em).toLocaleDateString('pt-BR')
-    : 'A combinar';
+  const dataCriacao = formatDateBR(orcamento.criado_em, '');
+  const validadeFmt = formatDateBR(orcamento.validade_em, 'A combinar');
 
   const itensRows = orcamento.itens
     .map(
@@ -183,9 +192,7 @@ export function buildOrcamentoWhatsAppUrl(orcamento: Orcamento, lojaNome?: strin
   const digits = (orcamento.cliente_telefone || '').replace(/\D/g, '');
   const phone = digits ? (digits.startsWith('55') ? digits : `55${digits}`) : '';
   const numeroFmt = String(orcamento.numero).padStart(4, '0');
-  const validade = orcamento.validade_em
-    ? new Date(orcamento.validade_em).toLocaleDateString('pt-BR')
-    : 'A combinar';
+  const validade = formatDateBR(orcamento.validade_em, 'A combinar');
 
   const itensText = orcamento.itens
     .map((item) => `• ${item.quantidade}x ${item.descricao}: ${formatMoney(item.subtotal)}`)

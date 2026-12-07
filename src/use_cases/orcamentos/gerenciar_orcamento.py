@@ -37,6 +37,7 @@ class CriarOrcamentoInput:
     condicoes_pagamento: str | None = None
     observacoes: str | None = None
     usuario_role: str | None = None
+    validade_informada: bool = False
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,7 @@ class AtualizarOrcamentoInput:
     condicoes_pagamento: str | None = None
     observacoes: str | None = None
     usuario_role: str | None = None
+    validade_informada: bool = False
 
 
 @dataclass(frozen=True)
@@ -262,11 +264,11 @@ class AtualizarOrcamento:
             numero=orcamento.numero,
             cliente_nome=nome_cliente,
             cliente_telefone=input_data.cliente_telefone,
-            status=orcamento.status,
+            status="ABERTO",
             valor_bruto=valor_bruto,
             desconto=round(input_data.desconto, 2),
             valor_total=valor_total,
-            validade_em=input_data.validade_em if input_data.validade_em is not None else orcamento.validade_em,
+            validade_em=input_data.validade_em if input_data.validade_informada else orcamento.validade_em,
             condicoes_pagamento=input_data.condicoes_pagamento,
             observacoes=input_data.observacoes,
             venda_id=orcamento.venda_id,

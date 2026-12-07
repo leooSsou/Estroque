@@ -1,4 +1,5 @@
 import random
+from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from fastapi.testclient import TestClient
@@ -513,3 +514,213 @@ def test_converter_orcamento_bloqueia_cliente_id_cross_tenant_ou_inexistente_no_
     assert orc_atual["venda_id"] is None
     saldos = client.get(f"/estoque/saldos?loja_id={loja_a}", headers=headers_a).json()
     assert saldos[0]["quantidade"] == 5
+
+
+def test_orcamento_seguranca_gerente_sem_loja_e_idempotencia_por_loja(
+    client: TestClient, db_session: Session
+) -> None:
+    """
+    Garante:
+    1) GERENTE sem loja_atribuida_id recebe 403 ao listar /orcamentos;
+    2) GERENTE de outra loja não consegue ler cache de Idempotency-Key da loja alheia;
+    3) Busca numérica grande (telefone > int32) não causa crash e encontra por telefone;
+    4) status_filtro inválido e quantidade > int32 retornam 422.
+    """
+    token_dono, tenant_id = registrar_e_autenticar(client, "OrcSecLoja")
+    headers_dono = {"Authorization": f"Bearer {token_dono}"}
+
+    loja_1 = client.post(
+        "/lojas/",
+        json={"nome": "Loja Sec 1", "cnpj": gerar_cnpj_valido(), "endereco": "Rua 1"},
+        headers=headers_dono,
+    ).json()["id"]
+    loja_2 = client.post(
+        "/lojas/",
+        json={"nome": "Loja Sec 2", "cnpj": gerar_cnpj_valido(), "endereco": "Rua 2"},
+        headers=headers_dono,
+    ).json()["id"]
+
+    prod_id = client.post(
+        "/produtos/",
+        json={"nome": "Filtro Sec", "sku": f"FSEC-{uuid4().hex[:4]}", "preco_custo": 10.0, "preco_venda": 50.0, "markup": 400.0},
+        headers=headers_dono,
+    ).json()["id"]
+
+    client.post(
+        "/estoque/movimentar",
+        json={"loja_id": loja_1, "produto_id": prod_id, "tipo": "ENTRADA", "quantidade": 5, "motivo": "Inicial"},
+        headers=headers_dono,
+    )
+
+    orc = client.post(
+        "/orcamentos",
+        json={
+            "loja_id": loja_1,
+            "cliente_nome": "Cliente Tel Longo",
+            "cliente_telefone": "71999999999",
+            "itens": [{"produto_id": prod_id, "quantidade": 1}],
+        },
+        headers=headers_dono,
+    ).json()
+
+    # Busca por telefone (> int32) e validação de status/quantidade
+    res_tel = client.get("/orcamentos?busca=71999999999", headers=headers_dono)
+    assert res_tel.status_code == 200
+    assert len(res_tel.json()) == 1
+    assert res_tel.json()[0]["id"] == orc["id"]
+
+    assert client.get("/orcamentos?status_filtro=INVALIDO", headers=headers_dono).status_code == 422
+    assert (
+        client.post(
+            "/orcamentos",
+            json={
+                "loja_id": loja_1,
+                "cliente_nome": "Overflow",
+                "itens": [{"descricao": "Item", "quantidade": 10**12, "preco_unitario": 10.0}],
+            },
+            headers=headers_dono,
+        ).status_code
+        == 422
+    )
+
+    ger_loja_2 = UsuarioModel(
+        nome="Gerente Loja 2",
+        email="ger_loja2_orc@teste.com",
+        senha_hash="hash",
+        role="GERENTE",
+        tenant_id=UUID(tenant_id),
+        loja_atribuida_id=UUID(loja_2),
+    )
+    db_session.add(ger_loja_2)
+    db_session.commit()
+
+    tok_loja_2 = criar_token_acesso(sub=str(ger_loja_2.id), tenant_id=tenant_id, role="GERENTE")
+
+    # 1) GERENTE sem loja atribuída (defesa em profundidade) recebe 403 ao listar /orcamentos
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from src.infrastructure.web.orcamentos import listar_orcamentos
+
+    gerente_sem_loja_stub = SimpleNamespace(
+        id=uuid4(),
+        tenant_id=UUID(tenant_id),
+        role="GERENTE",
+        loja_atribuida_id=None,
+    )
+    try:
+        listar_orcamentos(db=db_session, current_user=gerente_sem_loja_stub)  # type: ignore[arg-type]
+        raise AssertionError("Deveria ter lançado HTTPException 403")
+    except HTTPException as exc:
+        assert exc.status_code == 403
+
+    # GERENTE da Loja 2 não vê orçamento da Loja 1 na listagem
+    res_list_l2 = client.get("/orcamentos", headers={"Authorization": f"Bearer {tok_loja_2}"})
+    assert res_list_l2.status_code == 200
+    assert len(res_list_l2.json()) == 0
+
+    # 2) DONO converte com Idempotency-Key; GERENTE da Loja 2 não pode ler cache via replay
+    idem = str(uuid4())
+    res_conv = client.post(
+        f"/orcamentos/{orc['id']}/converter-venda",
+        json={"forma_pagamento": "PIX"},
+        headers={**headers_dono, "Idempotency-Key": idem},
+    )
+    assert res_conv.status_code == 201
+
+    res_replay_l2 = client.post(
+        f"/orcamentos/{orc['id']}/converter-venda",
+        json={"forma_pagamento": "PIX"},
+        headers={"Authorization": f"Bearer {tok_loja_2}", "Idempotency-Key": idem},
+    )
+    assert res_replay_l2.status_code == 403
+
+
+def test_orcamento_validade_limpeza_reprovacao_ao_editar_e_desconto_total(client: TestClient) -> None:
+    """
+    Garante:
+    1) Editar orçamento APROVADO retorna o status para ABERTO e enviar validade_em=null limpa a validade;
+    2) Converter orçamento com validade expirada retorna 400;
+    3) Converter orçamento com 100% de desconto (valor_total=0) funciona sem falhar no financeiro.
+    """
+    token, _ = registrar_e_autenticar(client, "OrcEdge")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    loja_id = client.post(
+        "/lojas/",
+        json={"nome": "Loja Edge", "cnpj": gerar_cnpj_valido(), "endereco": "Rua Edge"},
+        headers=headers,
+    ).json()["id"]
+
+    prod_id = client.post(
+        "/produtos/",
+        json={"nome": "Brinde Edge", "sku": f"BRD-{uuid4().hex[:4]}", "preco_custo": 5.0, "preco_venda": 20.0, "markup": 300.0},
+        headers=headers,
+    ).json()["id"]
+
+    client.post(
+        "/estoque/movimentar",
+        json={"loja_id": loja_id, "produto_id": prod_id, "tipo": "ENTRADA", "quantidade": 5, "motivo": "Inicial"},
+        headers=headers,
+    )
+
+    orc = client.post(
+        "/orcamentos",
+        json={
+            "loja_id": loja_id,
+            "cliente_nome": "Cliente Edge",
+            "validade_em": (datetime.now(timezone.utc) + timedelta(days=5)).isoformat(),
+            "itens": [{"produto_id": prod_id, "quantidade": 1}],
+        },
+        headers=headers,
+    ).json()
+
+    assert client.patch(f"/orcamentos/{orc['id']}/status", json={"status": "APROVADO"}, headers=headers).status_code == 200
+
+    # Editar orçamento APROVADO com validade_em=None deve voltar para ABERTO e limpar validade_em
+    res_edit = client.put(
+        f"/orcamentos/{orc['id']}",
+        json={
+            "cliente_nome": "Cliente Edge",
+            "desconto": 20.0,
+            "validade_em": None,
+            "itens": [{"produto_id": prod_id, "quantidade": 1}],
+        },
+        headers=headers,
+    )
+    assert res_edit.status_code == 200
+    edit_data = res_edit.json()
+    assert edit_data["status"] == "ABERTO"
+    assert edit_data["validade_em"] is None
+    assert edit_data["valor_total"] == 0.0
+
+    # Converte orçamento com 100% de desconto (valor_total == 0)
+    res_zero = client.post(
+        f"/orcamentos/{orc['id']}/converter-venda",
+        json={"forma_pagamento": "DINHEIRO"},
+        headers=headers,
+    )
+    assert res_zero.status_code == 201, res_zero.text
+    assert res_zero.json()["venda"]["valor_total"] == 0.0
+    assert len(client.get(f"/financeiro/lancamentos?loja_id={loja_id}", headers=headers).json()) == 0
+
+    # Orçamento vencido não pode ser convertido
+    orc_vencido = client.post(
+        "/orcamentos",
+        json={
+            "loja_id": loja_id,
+            "cliente_nome": "Cliente Vencido",
+            "validade_em": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(),
+            "itens": [{"produto_id": prod_id, "quantidade": 1}],
+        },
+        headers=headers,
+    ).json()
+
+    res_venc = client.post(
+        f"/orcamentos/{orc_vencido['id']}/converter-venda",
+        json={"forma_pagamento": "PIX"},
+        headers=headers,
+    )
+    assert res_venc.status_code == 400
+    assert "vencido" in res_venc.json()["detail"].lower()
