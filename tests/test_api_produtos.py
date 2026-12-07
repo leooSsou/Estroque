@@ -138,3 +138,44 @@ def test_criar_e_atualizar_produto_com_foto_opcional(client: TestClient):
     assert res_att.status_code == 200
     assert "data:image/png;base64," in res_att.json()["imagem_url"]
 
+
+def test_auto_heal_schema_adiciona_colunas_faltantes_sqlite(tmp_path, monkeypatch):
+    """
+    Garante que auto_heal_schema() adicione colunas ausentes em bancos SQLite
+    com schema defasado (ex: produtos.imagem_url e financeiro_lancamentos.cliente_id/venda_id).
+    """
+    from sqlalchemy import create_engine, text
+
+    from src.infrastructure.database import session as db_session
+    from src.infrastructure.web.main import auto_heal_schema
+
+    db_file = tmp_path / "stale_schema.db"
+    test_engine = create_engine(f"sqlite:///{db_file}")
+
+    with test_engine.begin() as conn:
+        conn.execute(text(
+            "CREATE TABLE produtos ("
+            "id CHAR(32) PRIMARY KEY, nome VARCHAR(150) NOT NULL, sku VARCHAR(50) NOT NULL, "
+            "preco_custo FLOAT NOT NULL, preco_venda FLOAT NOT NULL, markup FLOAT NOT NULL, "
+            "ativo BOOLEAN NOT NULL, tenant_id CHAR(32) NOT NULL)"
+        ))
+        conn.execute(text(
+            "CREATE TABLE financeiro_lancamentos ("
+            "id CHAR(32) PRIMARY KEY, loja_id CHAR(32) NOT NULL, tipo VARCHAR(10) NOT NULL, "
+            "valor FLOAT NOT NULL, categoria VARCHAR(50) NOT NULL, status_pagamento VARCHAR(20) NOT NULL, "
+            "data_lancamento DATETIME NOT NULL, data_pagamento DATETIME, tenant_id CHAR(32) NOT NULL)"
+        ))
+
+    monkeypatch.setattr(db_session, "engine", test_engine)
+    auto_heal_schema()
+
+    with test_engine.connect() as conn:
+        prod_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(produtos)")).fetchall()}
+        fin_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(financeiro_lancamentos)")).fetchall()}
+
+    test_engine.dispose()
+
+    assert {"codigo_barras", "imagem_url", "fornecedor_id", "produto_pai_id", "variacoes"}.issubset(prod_cols)
+    assert {"cliente_id", "venda_id"}.issubset(fin_cols)
+
+

@@ -126,6 +126,14 @@ class ApiClient {
     return this.token;
   }
 
+  private isAuthenticatedRealSession(): boolean {
+    return Boolean(
+      this.token &&
+        this.token !== 'mock-demo-token-preview-estroque' &&
+        !this.token.startsWith('mock-jwt-token-')
+    );
+  }
+
   private async request<T>(
     endpoint: string,
     options: RequestInit = {}
@@ -379,6 +387,13 @@ class ApiClient {
         };
       });
     }
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error(
+        resProdutos.error && resProdutos.error !== 'BACKEND_OFFLINE'
+          ? resProdutos.error
+          : 'Erro ao carregar produtos do servidor.'
+      );
+    }
     return storage.getProdutos();
   }
 
@@ -433,6 +448,9 @@ class ApiClient {
         estoque_minimo: dados.estoque_minimo ?? 5,
       };
     }
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error('Falha de comunicação com o servidor. A operação não foi salva. Tente novamente.');
+    }
     return storage.addProduto(dados);
   }
 
@@ -463,6 +481,9 @@ class ApiClient {
       return res.data;
     }
 
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error('Falha de comunicação com o servidor. A operação não foi salva. Tente novamente.');
+    }
     return storage.createProdutoGrade(dados);
   }
 
@@ -539,11 +560,17 @@ class ApiClient {
       }),
     });
 
+    if (res.isBackend && res.error) {
+      throw new Error(res.error);
+    }
     if (res.data) {
       return {
         ...res.data,
         markup: rawMarkup > 0 && rawMarkup <= 5 ? Math.round(rawMarkup * 1000) / 10 : rawMarkup,
       };
+    }
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error('Falha de comunicação com o servidor. A operação não foi salva. Tente novamente.');
     }
     return storage.updateProduto(id, updates);
   }
@@ -870,6 +897,9 @@ class ApiClient {
       throw new Error(res.error);
     }
     if (res.data) return res.data;
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error('Falha de comunicação com o servidor. A operação não foi salva. Tente novamente.');
+    }
     return storage.registrarVenda(dados);
   }
 
@@ -881,6 +911,9 @@ class ApiClient {
       throw new Error(res.error);
     }
     if (res.data) return res.data;
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error('Falha de comunicação com o servidor. A operação não foi salva. Tente novamente.');
+    }
     return storage.estornarVenda(id);
   }
 
@@ -893,6 +926,9 @@ class ApiClient {
       throw new Error(res.error);
     }
     if (res.data) return res.data;
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error('Falha de comunicação com o servidor. A operação não foi salva. Tente novamente.');
+    }
     return storage.devolverVenda(id, payload);
   }
 

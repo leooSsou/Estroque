@@ -54,6 +54,7 @@ def auto_heal_schema() -> None:
                 "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS limite_lojas INTEGER DEFAULT 5 NOT NULL;",
                 "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS limite_usuarios INTEGER DEFAULT 10 NOT NULL;",
                 "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS modulos_customizados JSON DEFAULT '{}';",
+                "ALTER TABLE produtos ADD COLUMN IF NOT EXISTS imagem_url TEXT;",
                 "ALTER TABLE produtos ADD COLUMN IF NOT EXISTS produto_pai_id UUID REFERENCES produtos(id) ON DELETE CASCADE;",
                 "ALTER TABLE produtos ADD COLUMN IF NOT EXISTS variacoes JSON DEFAULT '[]';",
                 "ALTER TABLE clientes ADD COLUMN IF NOT EXISTS credito_loja DOUBLE PRECISION DEFAULT 0.0 NOT NULL;",
@@ -68,45 +69,48 @@ def auto_heal_schema() -> None:
                     except Exception as err:
                         print(f"Aviso stmt auto-heal: {err}")
         elif engine.dialect.name == "sqlite":
-            with engine.connect() as conn:
-                res = conn.execute(text("PRAGMA table_info(tenants)")).fetchall()
-                cols = [r[1] for r in res]
-                if "ativo" not in cols:
-                    conn.execute(text("ALTER TABLE tenants ADD COLUMN ativo BOOLEAN DEFAULT 1 NOT NULL"))
-                if "plano" not in cols:
-                    conn.execute(text('ALTER TABLE tenants ADD COLUMN plano VARCHAR(20) DEFAULT "PRO" NOT NULL'))
-                if "limite_lojas" not in cols:
-                    conn.execute(text("ALTER TABLE tenants ADD COLUMN limite_lojas INTEGER DEFAULT 5 NOT NULL"))
-                if "limite_usuarios" not in cols:
-                    conn.execute(text("ALTER TABLE tenants ADD COLUMN limite_usuarios INTEGER DEFAULT 10 NOT NULL"))
-                if "modulos_customizados" not in cols:
-                    conn.execute(text('ALTER TABLE tenants ADD COLUMN modulos_customizados JSON DEFAULT "{}"'))
-
-                res_fin = conn.execute(text("PRAGMA table_info(financeiro_lancamentos)")).fetchall()
-                if res_fin:
-                    cols_fin = [r[1] for r in res_fin]
-                    if "cliente_id" not in cols_fin:
-                        conn.execute(text("ALTER TABLE financeiro_lancamentos ADD COLUMN cliente_id CHAR(32)"))
-                    if "venda_id" not in cols_fin:
-                        conn.execute(text("ALTER TABLE financeiro_lancamentos ADD COLUMN venda_id CHAR(32)"))
+            sqlite_columns: dict[str, list[tuple[str, str]]] = {
+                "tenants": [
+                    ("ativo", "BOOLEAN DEFAULT 1 NOT NULL"),
+                    ("plano", 'VARCHAR(20) DEFAULT "PRO" NOT NULL'),
+                    ("limite_lojas", "INTEGER DEFAULT 5 NOT NULL"),
+                    ("limite_usuarios", "INTEGER DEFAULT 10 NOT NULL"),
+                    ("modulos_customizados", 'JSON DEFAULT "{}"'),
+                ],
+                "produtos": [
+                    ("codigo_barras", "VARCHAR(50)"),
+                    ("imagem_url", "TEXT"),
+                    ("fornecedor_id", "CHAR(32)"),
+                    ("produto_pai_id", "CHAR(36)"),
+                    ("variacoes", "JSON"),
+                ],
+                "clientes": [
+                    ("limite_credito", "FLOAT DEFAULT 0.0 NOT NULL"),
+                    ("saldo_devedor_crediario", "FLOAT DEFAULT 0.0 NOT NULL"),
+                    ("credito_loja", "FLOAT DEFAULT 0.0 NOT NULL"),
+                ],
+                "financeiro_lancamentos": [
+                    ("cliente_id", "CHAR(32)"),
+                    ("venda_id", "CHAR(32)"),
+                ],
+            }
+            with engine.begin() as conn:
+                for table_name, columns in sqlite_columns.items():
+                    rows = conn.execute(text(f"PRAGMA table_info({table_name})")).fetchall()
+                    if not rows:
+                        continue
+                    existing = {r[1] for r in rows}
+                    for col_name, col_def in columns:
+                        if col_name not in existing:
+                            conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}"))
     except Exception as e:
         print(f"Aviso DDL auto-heal: {e}")
 
 
-# Executa auto-heal no import do módulo para garantir colunas antes de qualquer requisição
-if os.getenv("TESTING") != "True":
-    try:
-        auto_heal_schema()
-    except Exception as _err:
-        print(f"Aviso auto-heal no import: {_err}")
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Executa auto-heal do schema, migrações do Alembic e seed automaticamente caso não esteja em teste
+    # Executa migrações do Alembic primeiro, auto-heal do schema em seguida e seed automaticamente
     if os.getenv("TESTING") != "True":
-        auto_heal_schema()
-
         try:
             from pathlib import Path
 
@@ -126,6 +130,8 @@ async def lifespan(app: FastAPI):
                     pass
         except Exception as exc:
             print(f"Aviso inicializacao alembic: {exc}")
+
+        auto_heal_schema()
 
         try:
             from src.infrastructure.database.seed import seed
