@@ -185,7 +185,7 @@ def test_provisionar_e_resetar_todos_segmentos_com_servicos(
         # Caixa já aberto na Matriz para o prospect testar o PDV imediatamente
         lojas_res = client.get("/lojas/", headers=demo_headers)
         assert lojas_res.status_code == status.HTTP_200_OK
-        matriz_id = lojas_res.json()[0]["id"]
+        matriz_id = next(loja["id"] for loja in lojas_res.json() if "matriz" in loja["nome"].lower())
         caixa_res = client.get(f"/caixa/turno-atual?loja_id={matriz_id}", headers=demo_headers)
         assert caixa_res.status_code == status.HTTP_200_OK
         assert caixa_res.json()["aberto"] is True

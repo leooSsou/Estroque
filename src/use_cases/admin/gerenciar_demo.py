@@ -631,7 +631,7 @@ class ResetarContaDemo:
 
         # Produtos simples
         produtos_simples: list[ProdutoModel] = []
-        for idx, p_data in enumerate(template["produtos_simples"]):
+        for p_data in template["produtos_simples"]:
             forn = fornecedores[p_data["fornecedor_idx"] % len(fornecedores)]
             prod = ProdutoModel(
                 id=uuid4(),
@@ -648,6 +648,9 @@ class ResetarContaDemo:
             self.db.add(prod)
             produtos_simples.append(prod)
 
+        self.db.flush()
+
+        for idx, prod in enumerate(produtos_simples):
             if idx == 4:
                 qtd_matriz, qtd_filial = 4, 8  # Estoque crítico (< 10)
             elif idx == 5:
@@ -683,7 +686,8 @@ class ResetarContaDemo:
             self.db.add(pai)
             self.db.flush()
 
-            for v_idx, v_data in enumerate(g_data["variacoes"]):
+            filhos_grade: list[ProdutoModel] = []
+            for v_data in g_data["variacoes"]:
                 custo_v = v_data.get("preco_custo", custo_pai)
                 venda_v = v_data.get("preco_venda", venda_pai)
                 markup_v = round(((venda_v / custo_v) - 1.0) * 100.0, 2) if custo_v > 0 else 100.0
@@ -703,8 +707,12 @@ class ResetarContaDemo:
                     ativo=True,
                 )
                 self.db.add(filho)
+                filhos_grade.append(filho)
                 variacoes.append(filho)
 
+            self.db.flush()
+
+            for v_idx, filho in enumerate(filhos_grade):
                 _adicionar_estoque(matriz, filho, 16 + v_idx * 3, "Carga inicial de grade (Demo)")
                 _adicionar_estoque(filial, filho, 10 + v_idx * 2, "Carga inicial de grade (Demo)")
 
@@ -725,6 +733,9 @@ class ResetarContaDemo:
             self.db.add(srv)
             servicos.append(srv)
 
+        self.db.flush()
+
+        for srv in servicos:
             # Saldo operacional amplo para serviços poderem ser vendidos/convertidos sem bloqueio no PDV
             _adicionar_estoque(matriz, srv, 999, "Disponibilidade inicial de serviço")
             _adicionar_estoque(filial, srv, 999, "Disponibilidade inicial de serviço")
