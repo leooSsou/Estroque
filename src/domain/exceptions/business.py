@@ -47,6 +47,19 @@ class TenantSuspensoException(DomainException):
         super().__init__(msg)
 
 
+class TenantDemoExpiradoException(DomainException):
+    """
+    Exceção lançada quando o período de demonstração de um Tenant demo expirou.
+    """
+    def __init__(self, identifier: str = "") -> None:
+        msg = (
+            f"O período de demonstração da conta '{identifier}' foi encerrado. Entre em contato com nossa equipe comercial para ativar seu plano."
+            if identifier
+            else "O período de demonstração foi encerrado. Entre em contato com nossa equipe comercial para ativar seu plano."
+        )
+        super().__init__(msg)
+
+
 class LimitePlanoAtingidoException(DomainException):
     """
     Exceção lançada quando o limite de lojas ou usuários do plano é atingido.

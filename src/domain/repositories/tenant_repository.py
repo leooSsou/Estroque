@@ -39,3 +39,9 @@ class TenantRepository(ABC):
         """
         Lista tenants com filtro opcional de busca (nome/razão social/cnpj) e status ativo.
         """
+
+    def obter_demo(self) -> Tenant | None:
+        """
+        Busca o Tenant demonstrativo único da plataforma, se existir.
+        """
+        return None

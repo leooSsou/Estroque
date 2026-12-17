@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from src.domain.entities.usuario import Usuario
 from src.domain.exceptions.business import (
     CredenciaisInvalidasException,
+    TenantDemoExpiradoException,
     TenantNaoEncontradoException,
     TenantSuspensoException,
 )
@@ -66,6 +67,9 @@ class AutenticarUsuario:
 
         if not tenant.ativo and usuario.role != "ADMIN_SAAS":
             raise TenantSuspensoException(tenant.nome_fantasia)
+
+        if tenant.is_demo_expirado and usuario.role != "ADMIN_SAAS":
+            raise TenantDemoExpiradoException(tenant.nome_fantasia)
 
         # 3. Valida a senha utilizando a acoplagem do serviço de criptografia
         if not self.servico_cripto.verificar_senha(input_data.senha_plana, usuario.senha_hash):

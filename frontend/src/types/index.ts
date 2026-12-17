@@ -9,6 +9,10 @@ export interface User {
   loja_atribuida_id?: string | null;
   plano?: string;
   modulos_ativos?: Record<string, boolean>;
+  is_demo?: boolean;
+  demo_segmento?: string | null;
+  demo_expira_em?: string | null;
+  demo_dias_restantes?: number | null;
 }
 
 export interface Loja {
@@ -404,6 +408,10 @@ export interface TenantAdmin {
   total_vendas_qtd: number;
   modulos_customizados?: Record<string, boolean>;
   modulos_ativos?: Record<string, boolean>;
+  is_demo?: boolean;
+  demo_segmento?: string | null;
+  demo_expira_em?: string | null;
+  demo_dias_restantes?: number | null;
 }
 
 export interface PlataformaDashboardMetrics {
@@ -415,6 +423,7 @@ export interface PlataformaDashboardMetrics {
   mrr_estimado: number;
   gmv_total: number;
   total_vendas: number;
+  tenants_demo?: number;
 }
 
 export interface AlterarPlanoPayload {
@@ -562,6 +571,46 @@ export interface ConverterOrcamentoResponse {
   orcamento: Orcamento;
   venda: Venda;
   mensagem: string;
+}
+
+export type DemoSegmentoKey = 'MODA_VAREJO' | 'ELETRONICOS' | 'MERCADINHO';
+
+export interface DemoSegmentoInfo {
+  chave: DemoSegmentoKey | string;
+  nome: string;
+  nome_fantasia: string;
+  descricao: string;
+  destaques: string[];
+  qtd_produtos_base: number;
+  qtd_servicos: number;
+}
+
+export interface DemoContaStatus {
+  existe: boolean;
+  tenant_id?: string | null;
+  nome_fantasia?: string | null;
+  ativo: boolean;
+  email_acesso?: string | null;
+  gerente_email?: string | null;
+  segmento?: string | null;
+  expira_em?: string | null;
+  dias_restantes?: number | null;
+  expirada: boolean;
+  total_lojas: number;
+  total_produtos: number;
+  total_servicos: number;
+  total_clientes: number;
+  total_vendas: number;
+  total_orcamentos: number;
+  segmentos_disponiveis: DemoSegmentoInfo[];
+  senha_definida?: string | null;
+}
+
+export interface ResetarDemoPayload {
+  segmento: DemoSegmentoKey | string;
+  dias_validade: number;
+  email_acesso?: string | null;
+  senha_acesso?: string | null;
 }
 
 

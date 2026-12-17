@@ -11,6 +11,7 @@ from src.domain.exceptions.business import (
     EmailEmUsoException,
     LimitePlanoAtingidoException,
     LojaNaoEncontradaException,
+    TenantDemoExpiradoException,
     TenantSuspensoException,
 )
 from src.infrastructure.database.repositorios_concrete import (
@@ -133,6 +134,11 @@ def login(request: Request, data: LoginRequest, db: Session = Depends(get_db)) -
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=str(err)
             )
+        except TenantDemoExpiradoException as err:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=str(err)
+            )
         except HTTPException:
             raise
         except Exception as err:
@@ -175,12 +181,20 @@ def get_me(
     if current_user.role == "ADMIN_SAAS":
         plano = "ENTERPRISE"
         modulos_ativos = {k: True for k in CATALOGO_MODULOS}
+        is_demo = False
+        demo_segmento = None
+        demo_expira_em = None
+        demo_dias_restantes = None
     else:
         tenant_repo = RepositorioTenantSQLAlchemy(db)
         tenant = tenant_repo.obter_por_id(current_user.tenant_id)
         plano = tenant.plano if tenant else "PRO"
         modulos_custom = tenant.modulos_customizados if tenant and isinstance(tenant.modulos_customizados, dict) else {}
         modulos_ativos = obter_modulos_ativos_map(plano, modulos_custom)
+        is_demo = bool(tenant.is_demo) if tenant else False
+        demo_segmento = tenant.demo_segmento if tenant else None
+        demo_expira_em = tenant.demo_expira_em if tenant else None
+        demo_dias_restantes = tenant.dias_restantes_demo if tenant else None
 
     return UserResponse(
         id=current_user.id,
@@ -191,6 +205,10 @@ def get_me(
         loja_atribuida_id=current_user.loja_atribuida_id,
         plano=plano,
         modulos_ativos=modulos_ativos,
+        is_demo=is_demo,
+        demo_segmento=demo_segmento,
+        demo_expira_em=demo_expira_em,
+        demo_dias_restantes=demo_dias_restantes,
     )
 
 

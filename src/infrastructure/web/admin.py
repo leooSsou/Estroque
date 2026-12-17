@@ -31,17 +31,26 @@ from src.infrastructure.web.schemas import (
     AlterarStatusTenantRequest,
     AtualizarModulosTenantRequest,
     AtualizarPlanoConfigRequest,
+    AtualizarValidadeDemoRequest,
     CriarLojaSuperAdminRequest,
     CriarTenantSuperAdminRequest,
+    DemoContaStatusResponse,
     MensagemResponse,
     ModuloDetalheResponse,
     PlanoConfigResponse,
     PlataformaDashboardResponse,
     RedefinirSenhaUsuarioAdminRequest,
+    ResetarDemoRequest,
     TenantAdminResponse,
     TenantDetalhesCompletosResponse,
     TenantLojaResumoResponse,
     TenantModulosResponse,
+)
+from src.use_cases.admin.gerenciar_demo import (
+    AtualizarValidadeContaDemo,
+    ObterStatusContaDemo,
+    ResetarContaDemo,
+    ResetarContaDemoInput,
 )
 from src.use_cases.admin.gerenciar_plataforma import (
     AlterarPlanoTenant,
@@ -442,6 +451,74 @@ def redefinir_senha_usuario(
         )
     finally:
         db.info.pop("ignore_tenant_filter", None)
+
+
+@router.get("/demo", response_model=DemoContaStatusResponse)
+def obter_status_conta_demo(
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(get_current_user),
+) -> DemoContaStatusResponse:
+    """
+    Retorna o status atual da Conta Demonstrativa compartilhada e os segmentos disponíveis.
+    """
+    exigir_permissao(current_user, ["ADMIN_SAAS"])
+    tenant_repo = RepositorioTenantSQLAlchemy(db)
+    use_case = ObterStatusContaDemo(db, tenant_repo)
+    status_demo = use_case.executar()
+    return DemoContaStatusResponse.model_validate(status_demo)
+
+
+@router.post("/demo/resetar", response_model=DemoContaStatusResponse)
+def resetar_conta_demo(
+    request: ResetarDemoRequest,
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(get_current_user),
+) -> DemoContaStatusResponse:
+    """
+    Cria ou reseta completamente a Conta Demonstrativa compartilhada com catálogo do segmento escolhido.
+    """
+    exigir_permissao(current_user, ["ADMIN_SAAS"])
+    tenant_repo = RepositorioTenantSQLAlchemy(db)
+    servico_cripto = BcryptServicoCriptografia()
+    use_case = ResetarContaDemo(db, tenant_repo, servico_cripto)
+    try:
+        resultado = use_case.executar(
+            ResetarContaDemoInput(
+                segmento=request.segmento,
+                dias_validade=request.dias_validade,
+                email_acesso=str(request.email_acesso) if request.email_acesso else None,
+                senha_acesso=request.senha_acesso,
+            )
+        )
+        return DemoContaStatusResponse.model_validate(resultado)
+    except EmailEmUsoException as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"O e-mail '{e.email}' já está em uso por outra conta.",
+        )
+    except (DomainException, ValueError) as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+@router.patch("/demo/validade", response_model=DemoContaStatusResponse)
+def atualizar_validade_conta_demo(
+    request: AtualizarValidadeDemoRequest,
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(get_current_user),
+) -> DemoContaStatusResponse:
+    """
+    Estende ou encerra o prazo de validade da Conta Demonstrativa sem apagar os dados.
+    """
+    exigir_permissao(current_user, ["ADMIN_SAAS"])
+    tenant_repo = RepositorioTenantSQLAlchemy(db)
+    use_case = AtualizarValidadeContaDemo(db, tenant_repo)
+    try:
+        resultado = use_case.executar(request.dias_validade)
+        return DemoContaStatusResponse.model_validate(resultado)
+    except TenantNaoEncontradoException as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except (DomainException, ValueError) as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 

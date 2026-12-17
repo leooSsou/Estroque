@@ -3,11 +3,19 @@ import { createPortal } from 'react-dom';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
-import { Search, X, Package, ArrowRight } from 'lucide-react';
+import { Search, X, Package, ArrowRight, Sparkles, Clock } from 'lucide-react';
 import { storage } from '../../services/storage';
 import { Produto } from '../../types';
+import { useAuth } from '../../context/AuthContext';
+
+const SEGMENTO_LABELS: Record<string, string> = {
+  MODA_VAREJO: 'Moda, Calçados & Serviços',
+  ELETRONICOS: 'Eletrônicos & Assistência Técnica',
+  MERCADINHO: 'Mercadinho, Bebidas & Serviços',
+};
 
 export const AppShell: React.FC = () => {
+  const { user } = useAuth();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [searchModalOpen, setSearchModalOpen] = useState(false);
@@ -76,6 +84,33 @@ export const AppShell: React.FC = () => {
           onToggleSidebar={() => setSidebarCollapsed(!sidebarCollapsed)}
           onOpenSearch={() => setSearchModalOpen(true)}
         />
+
+        {user?.is_demo && user.role !== 'ADMIN_SAAS' && (
+          <div className="bg-amber-500/10 border-b border-amber-500/20 px-3 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-200">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/30 text-amber-300 font-bold text-[10px] tracking-wider uppercase flex-shrink-0">
+                <Sparkles className="w-3 h-3" />
+                Modo Demonstração
+              </span>
+              <span className="truncate text-amber-100/90">
+                Ambiente com produtos, serviços e histórico pré-carregados
+                {user.demo_segmento ? ` • ${SEGMENTO_LABELS[user.demo_segmento] || user.demo_segmento}` : ''}
+              </span>
+            </div>
+            {user.demo_dias_restantes !== null && user.demo_dias_restantes !== undefined && (
+              <div className="flex items-center gap-1.5 font-semibold text-amber-300 flex-shrink-0">
+                <Clock className="w-3.5 h-3.5" />
+                <span>
+                  {user.demo_dias_restantes <= 0
+                    ? 'Avaliação encerra hoje'
+                    : user.demo_dias_restantes === 1
+                    ? 'Último dia de avaliação'
+                    : `Restam ${user.demo_dias_restantes} dias de avaliação`}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
         <main className="flex-1 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 w-full min-w-0 max-w-full">
           <div key={location.pathname} className="page-enter w-full">
