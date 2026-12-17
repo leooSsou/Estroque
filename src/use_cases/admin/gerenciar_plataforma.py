@@ -74,6 +74,10 @@ class TenantSuperAdminItem:
     total_vendas_qtd: int
     modulos_customizados: dict[str, bool] = field(default_factory=dict)
     modulos_ativos: dict[str, bool] = field(default_factory=dict)
+    is_demo: bool = False
+    demo_segmento: str | None = None
+    demo_expira_em: datetime | None = None
+    demo_dias_restantes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -86,6 +90,7 @@ class MetricasPlataformaOutput:
     mrr_estimado: float
     gmv_total: float
     total_vendas: int
+    tenants_demo: int = 0
 
 
 class ListarTenantsSuperAdmin:
@@ -154,6 +159,10 @@ class ListarTenantsSuperAdmin:
                         total_vendas_qtd=vendas_qtd,
                         modulos_customizados=modulos_cust,
                         modulos_ativos=modulos_at,
+                        is_demo=t.is_demo,
+                        demo_segmento=t.demo_segmento,
+                        demo_expira_em=t.demo_expira_em,
+                        demo_dias_restantes=t.dias_restantes_demo,
                     )
                 )
 
@@ -185,6 +194,9 @@ class AlterarStatusTenant:
             limite_lojas=tenant.limite_lojas,
             limite_usuarios=tenant.limite_usuarios,
             modulos_customizados=tenant.modulos_customizados,
+            is_demo=tenant.is_demo,
+            demo_segmento=tenant.demo_segmento,
+            demo_expira_em=tenant.demo_expira_em,
         )
 
         return self.tenant_repo.salvar(tenant_atualizado)
@@ -238,6 +250,9 @@ class AlterarPlanoTenant:
             limite_lojas=novo_limite_lojas,
             limite_usuarios=novo_limite_usuarios,
             modulos_customizados=tenant.modulos_customizados,
+            is_demo=tenant.is_demo,
+            demo_segmento=tenant.demo_segmento,
+            demo_expira_em=tenant.demo_expira_em,
         )
 
         return self.tenant_repo.salvar(tenant_atualizado)
@@ -267,6 +282,9 @@ class AtualizarModulosTenant:
             limite_lojas=tenant.limite_lojas,
             limite_usuarios=tenant.limite_usuarios,
             modulos_customizados=modulos,
+            is_demo=tenant.is_demo,
+            demo_segmento=tenant.demo_segmento,
+            demo_expira_em=tenant.demo_expira_em,
         )
         return self.tenant_repo.salvar(tenant_atualizado)
 
@@ -282,12 +300,27 @@ class GerarMetricasPlataforma:
         self.db.info["ignore_tenant_filter"] = True
         try:
             tenants = self.db.query(TenantModel).all()
-            total_tenants = len(tenants)
-            tenants_ativos = sum(1 for t in tenants if t.ativo)
+            tenants_comerciais = [t for t in tenants if not t.is_demo]
+            demo_tenant_ids = [t.id for t in tenants if t.is_demo]
+
+            total_tenants = len(tenants_comerciais)
+            tenants_ativos = sum(1 for t in tenants_comerciais if t.ativo)
             tenants_suspensos = total_tenants - tenants_ativos
 
-            total_lojas = self.db.query(func.count(LojaModel.id)).scalar() or 0
-            total_usuarios = self.db.query(func.count(UsuarioModel.id)).scalar() or 0
+            lojas_q = self.db.query(func.count(LojaModel.id))
+            usuarios_q = self.db.query(func.count(UsuarioModel.id))
+            vendas_q = self.db.query(
+                func.count(VendaModel.id),
+                func.coalesce(func.sum(VendaModel.valor_total - VendaModel.desconto), 0.0),
+            ).filter(VendaModel.status != "CANCELADA")
+
+            if demo_tenant_ids:
+                lojas_q = lojas_q.filter(~LojaModel.tenant_id.in_(demo_tenant_ids))
+                usuarios_q = usuarios_q.filter(~UsuarioModel.tenant_id.in_(demo_tenant_ids))
+                vendas_q = vendas_q.filter(~VendaModel.tenant_id.in_(demo_tenant_ids))
+
+            total_lojas = lojas_q.scalar() or 0
+            total_usuarios = usuarios_q.scalar() or 0
 
             planos_configs = self.db.query(PlanoConfigModel).all()
             precos_map = {p.id.upper(): float(p.preco_mensal) for p in planos_configs}
@@ -296,18 +329,11 @@ class GerarMetricasPlataforma:
 
             mrr_estimado = sum(
                 precos_map.get((t.plano or "PRO").upper(), 0.0)
-                for t in tenants
+                for t in tenants_comerciais
                 if t.ativo
             )
 
-            vendas_stats = (
-                self.db.query(
-                    func.count(VendaModel.id),
-                    func.coalesce(func.sum(VendaModel.valor_total - VendaModel.desconto), 0.0),
-                )
-                .filter(VendaModel.status != "CANCELADA")
-                .first()
-            )
+            vendas_stats = vendas_q.first()
 
             total_vendas = vendas_stats[0] if vendas_stats else 0
             gmv_total = float(vendas_stats[1]) if vendas_stats else 0.0
@@ -321,6 +347,7 @@ class GerarMetricasPlataforma:
                 mrr_estimado=mrr_estimado,
                 gmv_total=gmv_total,
                 total_vendas=total_vendas,
+                tenants_demo=len(demo_tenant_ids),
             )
         finally:
             self.db.info.pop("ignore_tenant_filter", None)
@@ -509,6 +536,10 @@ class TenantDetalhesCompletosOutput:
     usuarios: list[UsuarioResumoItem]
     modulos_customizados: dict[str, bool] = field(default_factory=dict)
     modulos: list[dict] = field(default_factory=list)
+    is_demo: bool = False
+    demo_segmento: str | None = None
+    demo_expira_em: datetime | None = None
+    demo_dias_restantes: int | None = None
 
 
 class ObterDetalhesTenantSuperAdmin:
@@ -600,6 +631,10 @@ class ObterDetalhesTenantSuperAdmin:
                 usuarios=usuarios_resumo,
                 modulos_customizados=modulos_custom,
                 modulos=modulos_info,
+                is_demo=tenant.is_demo,
+                demo_segmento=tenant.demo_segmento,
+                demo_expira_em=tenant.demo_expira_em,
+                demo_dias_restantes=tenant.dias_restantes_demo,
             )
         finally:
             self.db.info.pop("ignore_tenant_filter", None)

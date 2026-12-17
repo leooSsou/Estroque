@@ -55,6 +55,9 @@ def auto_heal_schema() -> None:
                 "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS limite_lojas INTEGER DEFAULT 5 NOT NULL;",
                 "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS limite_usuarios INTEGER DEFAULT 10 NOT NULL;",
                 "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS modulos_customizados JSON DEFAULT '{}';",
+                "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS is_demo BOOLEAN DEFAULT FALSE NOT NULL;",
+                "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS demo_segmento VARCHAR(30);",
+                "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS demo_expira_em TIMESTAMPTZ;",
                 "ALTER TABLE produtos ADD COLUMN IF NOT EXISTS imagem_url TEXT;",
                 "ALTER TABLE produtos ADD COLUMN IF NOT EXISTS produto_pai_id UUID REFERENCES produtos(id) ON DELETE CASCADE;",
                 "ALTER TABLE produtos ADD COLUMN IF NOT EXISTS variacoes JSON DEFAULT '[]';",
@@ -77,6 +80,9 @@ def auto_heal_schema() -> None:
                     ("limite_lojas", "INTEGER DEFAULT 5 NOT NULL"),
                     ("limite_usuarios", "INTEGER DEFAULT 10 NOT NULL"),
                     ("modulos_customizados", 'JSON DEFAULT "{}"'),
+                    ("is_demo", "BOOLEAN DEFAULT 0 NOT NULL"),
+                    ("demo_segmento", "VARCHAR(30)"),
+                    ("demo_expira_em", "DATETIME"),
                 ],
                 "produtos": [
                     ("codigo_barras", "VARCHAR(50)"),
@@ -104,6 +110,21 @@ def auto_heal_schema() -> None:
                     for col_name, col_def in columns:
                         if col_name not in existing:
                             conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}"))
+
+                idx_row = conn.execute(
+                    text(
+                        "SELECT sql FROM sqlite_master "
+                        "WHERE type = 'index' AND name = 'uq_caixa_turno_aberto_por_loja'"
+                    )
+                ).fetchone()
+                if idx_row and idx_row[0] and "where" not in idx_row[0].lower():
+                    conn.execute(text("DROP INDEX IF EXISTS uq_caixa_turno_aberto_por_loja"))
+                    conn.execute(
+                        text(
+                            "CREATE UNIQUE INDEX uq_caixa_turno_aberto_por_loja "
+                            "ON caixa_turnos (loja_id) WHERE aberto = 1"
+                        )
+                    )
     except Exception as e:
         print(f"Aviso DDL auto-heal: {e}")
 

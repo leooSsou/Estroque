@@ -43,6 +43,9 @@ class TenantModel(Base):
     limite_lojas: Mapped[int] = mapped_column(default=5, nullable=False)
     limite_usuarios: Mapped[int] = mapped_column(default=10, nullable=False)
     modulos_customizados: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    demo_segmento: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    demo_expira_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 class UsuarioModel(HasTenant, Base):
     """
@@ -398,7 +401,13 @@ class CaixaTurnoModel(HasTenant, Base):
     operacoes = relationship("CaixaOperacaoModel", back_populates="turno", cascade="all, delete-orphan", order_by="desc(CaixaOperacaoModel.data_hora)")
 
     __table_args__ = (
-        Index("uq_caixa_turno_aberto_por_loja", "loja_id", unique=True, postgresql_where=text("aberto = true")),
+        Index(
+            "uq_caixa_turno_aberto_por_loja",
+            "loja_id",
+            unique=True,
+            postgresql_where=text("aberto = true"),
+            sqlite_where=text("aberto = 1"),
+        ),
     )
 
 

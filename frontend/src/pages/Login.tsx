@@ -10,6 +10,7 @@ import {
   ArrowRight,
   Lock,
   Mail,
+  AlertTriangle,
 } from 'lucide-react';
 
 export const Login: React.FC = () => {
@@ -17,6 +18,7 @@ export const Login: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const { login } = useAuth();
   const { toast } = useToast();
@@ -25,6 +27,7 @@ export const Login: React.FC = () => {
   const handleSubmitLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setErrorMessage(null);
     try {
       await login(email, password);
       toast.success('Autenticação realizada com sucesso!');
@@ -40,6 +43,7 @@ export const Login: React.FC = () => {
       navigate('/');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Credenciais inválidas. Tente novamente.';
+      setErrorMessage(msg);
       toast.error(msg);
     } finally {
       setLoading(false);
@@ -174,6 +178,13 @@ export const Login: React.FC = () => {
                 />
               </div>
             </div>
+
+            {errorMessage && (
+              <div className="flex items-start gap-2.5 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200">
+                <AlertTriangle className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
 
             <div className="pt-2">
               <button

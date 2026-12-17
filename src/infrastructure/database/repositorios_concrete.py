@@ -84,6 +84,9 @@ class RepositorioTenantSQLAlchemy(TenantRepository):
             limite_lojas=model.limite_lojas or 5,
             limite_usuarios=model.limite_usuarios or 10,
             modulos_customizados=model.modulos_customizados if isinstance(model.modulos_customizados, dict) else {},
+            is_demo=bool(model.is_demo) if model.is_demo is not None else False,
+            demo_segmento=model.demo_segmento,
+            demo_expira_em=model.demo_expira_em,
         )
 
     def salvar(self, tenant: Tenant) -> Tenant:
@@ -100,6 +103,9 @@ class RepositorioTenantSQLAlchemy(TenantRepository):
                 limite_lojas=tenant.limite_lojas,
                 limite_usuarios=tenant.limite_usuarios,
                 modulos_customizados=tenant.modulos_customizados or {},
+                is_demo=tenant.is_demo,
+                demo_segmento=tenant.demo_segmento,
+                demo_expira_em=tenant.demo_expira_em,
             )
             self.db.add(model)
         else:
@@ -112,6 +118,9 @@ class RepositorioTenantSQLAlchemy(TenantRepository):
             model.limite_lojas = tenant.limite_lojas
             model.limite_usuarios = tenant.limite_usuarios
             model.modulos_customizados = tenant.modulos_customizados or {}
+            model.is_demo = tenant.is_demo
+            model.demo_segmento = tenant.demo_segmento
+            model.demo_expira_em = tenant.demo_expira_em
             
         # O commit agora é delegado para a transação geral da rota/caso de uso.
         # Apenas damos flush para carregar possíveis IDs e gerados pelo banco.
@@ -155,6 +164,12 @@ class RepositorioTenantSQLAlchemy(TenantRepository):
             )
         models = query.order_by(TenantModel.data_cadastro.desc()).all()
         return [self._para_entidade(m) for m in models]
+
+    def obter_demo(self) -> Tenant | None:
+        model = self.db.query(TenantModel).filter(TenantModel.is_demo.is_(True)).first()
+        if not model:
+            return None
+        return self._para_entidade(model)
 
 
 class RepositorioUsuarioSQLAlchemy(UsuarioRepository):

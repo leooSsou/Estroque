@@ -519,8 +519,8 @@ export function usePDVController() {
       setSangriaValor('');
       setSangriaMotivo('');
       loadInitialData();
-    } catch {
-      toast.error('Erro ao registrar sangria.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao registrar sangria.');
     } finally {
       setIsSubmittingSangria(false);
     }
@@ -547,8 +547,8 @@ export function usePDVController() {
       setSuprimentoValor('');
       setSuprimentoMotivo('');
       loadInitialData();
-    } catch {
-      toast.error('Erro ao registrar suprimento.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao registrar suprimento.');
     } finally {
       setIsSubmittingSuprimento(false);
     }
@@ -571,8 +571,8 @@ export function usePDVController() {
       setSaldoContado('');
       setFechamentoObservacao('');
       loadInitialData();
-    } catch {
-      toast.error('Erro ao fechar o caixa.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao fechar o caixa.');
     } finally {
       setIsSubmittingFechamento(false);
     }
@@ -593,8 +593,8 @@ export function usePDVController() {
       toast.success('Novo turno de caixa aberto com sucesso!');
       setAberturaModalOpen(false);
       loadInitialData();
-    } catch {
-      toast.error('Erro ao abrir turno.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao abrir turno.');
     } finally {
       setIsSubmittingAbertura(false);
     }
