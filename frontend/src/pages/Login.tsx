@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -18,29 +18,36 @@ export const Login: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [wakingUp, setWakingUp] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const { login } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
 
+  useEffect(() => {
+    api.warmUp();
+  }, []);
+
+  useEffect(() => {
+    if (!loading) {
+      setWakingUp(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setWakingUp(true);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
+
   const handleSubmitLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setErrorMessage(null);
     try {
-      await login(email, password);
+      const loggedUser = await login(email, password);
       toast.success('Autenticação realizada com sucesso!');
-      try {
-        const me = await api.getMe();
-        if (me.role === 'ADMIN_SAAS') {
-          navigate('/admin');
-          return;
-        }
-      } catch {
-        // fallback
-      }
-      navigate('/');
+      navigate(loggedUser.role === 'ADMIN_SAAS' ? '/admin' : '/', { replace: true });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Credenciais inválidas. Tente novamente.';
       setErrorMessage(msg);
@@ -186,15 +193,22 @@ export const Login: React.FC = () => {
               </div>
             )}
 
-            <div className="pt-2">
+            <div className="pt-2 space-y-2">
               <button
                 type="submit"
                 disabled={loading}
                 className="w-full py-3 px-6 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm shadow-md shadow-emerald-600/25 transition-all flex items-center justify-center gap-2 group disabled:opacity-50 active:scale-95"
               >
-                <span>{loading ? 'Validando...' : 'Acessar Plataforma'}</span>
+                <span>
+                  {loading ? (wakingUp ? 'Acordando servidor...' : 'Validando...') : 'Acessar Plataforma'}
+                </span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </button>
+              {wakingUp && (
+                <p className="text-[11px] text-center text-amber-300/90">
+                  O servidor na nuvem está iniciando. Isso pode levar alguns segundos no primeiro acesso.
+                </p>
+              )}
             </div>
           </form>
 

@@ -9,7 +9,7 @@ interface AuthContextType {
   lojas: Loja[];
   activeLoja: Loja | null;
   isLoading: boolean;
-  login: (email: string, pass: string) => Promise<void>;
+  login: (email: string, pass: string) => Promise<User>;
   registerTenant: (dados: RegisterTenantPayload) => Promise<void>;
   logout: () => void;
   setActiveLoja: (loja: Loja) => void;
@@ -87,13 +87,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const login = async (email: string, pass: string) => {
+  const login = async (email: string, pass: string): Promise<User> => {
     setIsLoading(true);
     try {
       const res = await api.login(email, pass);
       setUser(res.user);
       setToken(res.token);
-      await refreshLojas();
+      if (res.user.role === 'ADMIN_SAAS') {
+        void refreshLojas();
+      } else {
+        await refreshLojas();
+      }
+      return res.user;
     } finally {
       setIsLoading(false);
     }
