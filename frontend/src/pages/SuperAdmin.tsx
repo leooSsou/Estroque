@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
-import { TenantAdmin, PlataformaDashboardMetrics, TenantDetalhesCompletos, PlanoConfig, ModuloDetalhe, TenantUsuarioResumo } from '../types';
+import { TenantAdmin, PlataformaDashboardMetrics, TenantDetalhesCompletos, PlanoConfig, ModuloDetalhe, TenantUsuarioResumo, DemoContaStatus, DemoSegmentoKey } from '../types';
 import { BentoCard } from '../components/common/BentoCard';
 import { Badge } from '../components/common/Badge';
 import {
@@ -42,6 +42,13 @@ import {
   Boxes,
   Check,
   Key,
+  Clock,
+  Copy,
+  Wrench,
+  RotateCcw,
+  CalendarClock,
+  Share2,
+  Ban,
 } from 'lucide-react';
 
 const MODULO_ICONS: Record<string, React.ElementType> = {
@@ -81,7 +88,7 @@ export const SuperAdmin: React.FC = () => {
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const currentTab = (searchParams.get('tab') as 'geral' | 'tenants' | 'planos') || 'geral';
+  const currentTab = (searchParams.get('tab') as 'geral' | 'tenants' | 'planos' | 'demo') || 'geral';
 
   const [metrics, setMetrics] = useState<PlataformaDashboardMetrics | null>(null);
   const [tenants, setTenants] = useState<TenantAdmin[]>([]);
@@ -202,20 +209,65 @@ export const SuperAdmin: React.FC = () => {
   const [resetNovaSenha, setResetNovaSenha] = useState('');
   const [savingResetSenha, setSavingResetSenha] = useState(false);
 
+  // Estado da Conta Demonstrativa compartilhada
+  const [demoStatus, setDemoStatus] = useState<DemoContaStatus | null>(null);
+  const [loadingDemo, setLoadingDemo] = useState(false);
+  const [resettingDemo, setResettingDemo] = useState(false);
+  const [updatingValidadeDemo, setUpdatingValidadeDemo] = useState(false);
+  const [demoSegmento, setDemoSegmento] = useState<DemoSegmentoKey>('MODA_VAREJO');
+  const [demoDiasValidade, setDemoDiasValidade] = useState<number>(7);
+  const [demoEmailInput, setDemoEmailInput] = useState('');
+  const [demoSenhaInput, setDemoSenhaInput] = useState('');
+  const [ultimaSenhaDemo, setUltimaSenhaDemo] = useState<string | null>(null);
+
+  const loadDemoStatus = useCallback(async () => {
+    setLoadingDemo(true);
+    try {
+      const status = await api.getAdminDemoStatus();
+      setDemoStatus(status);
+      if (status.segmento && (status.segmento === 'MODA_VAREJO' || status.segmento === 'ELETRONICOS' || status.segmento === 'MERCADINHO')) {
+        setDemoSegmento(status.segmento);
+      }
+      if (status.email_acesso) {
+        setDemoEmailInput(status.email_acesso);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha ao carregar conta demonstrativa';
+      toast.error(msg);
+    } finally {
+      setLoadingDemo(false);
+    }
+  }, [toast]);
+
   const loadData = useCallback(
     async (isSilent = false) => {
       if (!isSilent) setLoading(true);
       else setRefreshing(true);
       try {
-        const [dash, tenantsList, planosList] = await Promise.all([
+        const [dash, tenantsList, planosList, demoInfo] = await Promise.all([
           api.getPlataformaDashboard(),
           api.getAdminTenants(),
           api.getAdminPlanos(),
+          api.getAdminDemoStatus().catch(() => null),
         ]);
         setMetrics(dash);
         setTenants(tenantsList);
         if (planosList && planosList.length > 0) {
           setPlanos(planosList);
+        }
+        if (demoInfo) {
+          setDemoStatus(demoInfo);
+          if (
+            demoInfo.segmento &&
+            (demoInfo.segmento === 'MODA_VAREJO' ||
+              demoInfo.segmento === 'ELETRONICOS' ||
+              demoInfo.segmento === 'MERCADINHO')
+          ) {
+            setDemoSegmento(demoInfo.segmento);
+          }
+          if (demoInfo.email_acesso) {
+            setDemoEmailInput(demoInfo.email_acesso);
+          }
         }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'Falha ao carregar dados do painel super-admin';
@@ -232,7 +284,7 @@ export const SuperAdmin: React.FC = () => {
     loadData();
   }, [loadData]);
 
-  const handleTabChange = (tab: 'geral' | 'tenants' | 'planos') => {
+  const handleTabChange = (tab: 'geral' | 'tenants' | 'planos' | 'demo') => {
     const nextParams = new URLSearchParams(searchParams);
     if (tab === 'geral') {
       nextParams.delete('tab');
@@ -574,6 +626,93 @@ export const SuperAdmin: React.FC = () => {
     }
   };
 
+  const handleCopiarTexto = async (texto: string, rotulo: string) => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(texto);
+        toast.success(`${rotulo} copiado para a área de transferência!`);
+      }
+    } catch {
+      toast.error('Não foi possível copiar automaticamente.');
+    }
+  };
+
+  const handleCopiarConviteDemo = () => {
+    if (!demoStatus?.existe) return;
+    const url = typeof window !== 'undefined' ? `${window.location.origin}/login` : '';
+    const senhaTxt = ultimaSenhaDemo || '(solicite a senha atual configurada)';
+    const validadeTxt = demoStatus.expira_em
+      ? new Date(demoStatus.expira_em).toLocaleDateString('pt-BR')
+      : `${demoDiasValidade} dias`;
+    const texto = [
+      `Olá! Segue o acesso ao ambiente demonstrativo do Estroque (${demoStatus.nome_fantasia || 'Demo'}):`,
+      url ? `Link: ${url}` : '',
+      `E-mail: ${demoStatus.email_acesso || 'demo@estroque.com.br'}`,
+      `Senha: ${senhaTxt}`,
+      `Validade da avaliação: até ${validadeTxt}`,
+      `O ambiente já está pronto com 2 lojas, produtos, serviços, clientes, orçamentos e PDV para você testar à vontade!`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    handleCopiarTexto(texto, 'Convite da demonstração');
+  };
+
+  const handleResetarDemo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (demoStatus?.existe) {
+      const ok = window.confirm(
+        'Isso vai limpar os dados atuais da Conta Demo e recriar o ambiente completo com o segmento e validade selecionados. Deseja continuar?'
+      );
+      if (!ok) return;
+    }
+    setResettingDemo(true);
+    try {
+      const res = await api.resetarAdminDemo({
+        segmento: demoSegmento,
+        dias_validade: demoDiasValidade,
+        email_acesso: demoEmailInput.trim() || null,
+        senha_acesso: demoSenhaInput.trim() || null,
+      });
+      setDemoStatus(res);
+      if (res.senha_definida) {
+        setUltimaSenhaDemo(res.senha_definida);
+      }
+      setDemoSenhaInput('');
+      toast.success('Conta demonstrativa provisionada e pronta para envio!');
+      loadData(true);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha ao provisionar conta demonstrativa';
+      toast.error(msg);
+    } finally {
+      setResettingDemo(false);
+    }
+  };
+
+  const handleAtualizarValidadeDemo = async (dias: number) => {
+    if (dias === 0) {
+      const ok = window.confirm(
+        'Deseja encerrar o acesso da Conta Demo imediatamente? Os dados serão mantidos, mas o login ficará bloqueado.'
+      );
+      if (!ok) return;
+    }
+    setUpdatingValidadeDemo(true);
+    try {
+      const res = await api.atualizarValidadeAdminDemo(dias);
+      setDemoStatus(res);
+      toast.success(
+        dias === 0
+          ? 'Período de demonstração encerrado.'
+          : `Validade da demonstração atualizada para ${dias} dia(s)!`
+      );
+      loadData(true);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Falha ao atualizar validade';
+      toast.error(msg);
+    } finally {
+      setUpdatingValidadeDemo(false);
+    }
+  };
+
   const handleOpenResetPassword = (usuario: TenantUsuarioResumo) => {
     setModalResetSenhaUser(usuario);
     setResetNovaSenha('');
@@ -635,11 +774,12 @@ export const SuperAdmin: React.FC = () => {
     });
   }, [tenants, statusFilter, search]);
 
-  // Agrupamentos por Plano
+  // Agrupamentos por Plano (exclui conta demo para não distorcer receita comercial)
   const tenantsPorPlano = useMemo(() => {
-    const starter = tenants.filter((t) => t.plano === 'STARTER');
-    const pro = tenants.filter((t) => t.plano === 'PRO');
-    const enterprise = tenants.filter((t) => t.plano === 'ENTERPRISE');
+    const comerciais = tenants.filter((t) => !t.is_demo);
+    const starter = comerciais.filter((t) => t.plano === 'STARTER');
+    const pro = comerciais.filter((t) => t.plano === 'PRO');
+    const enterprise = comerciais.filter((t) => t.plano === 'ENTERPRISE');
     return { STARTER: starter, PRO: pro, ENTERPRISE: enterprise };
   }, [tenants]);
 
@@ -735,6 +875,25 @@ export const SuperAdmin: React.FC = () => {
           <Sliders className="w-3.5 h-3.5" />
           <span>Planos & Limites</span>
         </button>
+
+        <button
+          onClick={() => handleTabChange('demo')}
+          className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-t-xl transition-all border-b-2 ${
+            currentTab === 'demo'
+              ? 'border-amber-400 text-amber-300 bg-amber-500/10'
+              : 'border-transparent text-slate-400 hover:text-white hover:bg-white/[0.02]'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>Conta Demo</span>
+          {demoStatus?.existe && (
+            <span
+              className={`w-2 h-2 rounded-full ${
+                demoStatus.expirada || !demoStatus.ativo ? 'bg-rose-400' : 'bg-emerald-400'
+              }`}
+            />
+          )}
+        </button>
       </div>
 
       {/* ============================================================== */}
@@ -818,7 +977,10 @@ export const SuperAdmin: React.FC = () => {
                 {(['STARTER', 'PRO', 'ENTERPRISE'] as const).map((p) => {
                   const info = planosMap[p] || PLANOS_INFO[p];
                   const count = tenantsPorPlano[p].length;
-                  const total = tenants.length || 1;
+                  const total =
+                    tenantsPorPlano.STARTER.length +
+                      tenantsPorPlano.PRO.length +
+                      tenantsPorPlano.ENTERPRISE.length || 1;
                   const pct = Math.round((count / total) * 100);
                   const receitaPlano = count * info.mrr;
 
@@ -1002,12 +1164,19 @@ export const SuperAdmin: React.FC = () => {
                     return (
                       <tr key={t.id} className="hover:bg-white/[0.02] transition-colors">
                         <td className="py-3.5 px-3 cursor-pointer group" onClick={() => handleOpenDetalhes(t.id)}>
-                          <div className="font-semibold text-white text-sm group-hover:text-purple-300 transition-colors flex items-center gap-1.5">
+                          <div className="font-semibold text-white text-sm group-hover:text-purple-300 transition-colors flex items-center gap-1.5 flex-wrap">
                             {t.nome_fantasia}
+                            {t.is_demo && <Badge variant="amber">DEMO</Badge>}
                             <Eye className="w-3 h-3 text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity" />
                           </div>
                           <div className="text-slate-400 text-[11px] truncate max-w-[200px]">{t.razao_social}</div>
-                          <div className="text-slate-500 text-[11px] font-mono mt-0.5">{t.cnpj}</div>
+                          <div className="text-slate-500 text-[11px] font-mono mt-0.5">
+                            {t.is_demo && t.demo_dias_restantes !== null && t.demo_dias_restantes !== undefined
+                              ? t.demo_dias_restantes <= 0
+                                ? 'Demonstração expirada'
+                                : `Demo: ${t.demo_dias_restantes} dia(s) restante(s)`
+                              : t.cnpj || 'Sem CNPJ'}
+                          </div>
                         </td>
 
                         <td className="py-3.5 px-3">
@@ -1207,6 +1376,339 @@ export const SuperAdmin: React.FC = () => {
                 </div>
               ))}
             </div>
+          </BentoCard>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* ABA 4: CONTA DEMONSTRATIVA COMPARTILHADA                       */}
+      {/* ============================================================== */}
+      {currentTab === 'demo' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            {/* Card Status & Credenciais */}
+            <BentoCard className="p-5 lg:col-span-2 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/[0.08]">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center flex-shrink-0">
+                    <Sparkles className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-white">Conta Demonstrativa Compartilhada</h2>
+                    <p className="text-xs text-slate-400">
+                      Ambiente pronto para prospects testarem o Estroque sem precisar cadastrar itens do zero.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {demoStatus?.existe ? (
+                    demoStatus.expirada || !demoStatus.ativo ? (
+                      <Badge variant="rose">Expirada / Bloqueada</Badge>
+                    ) : (
+                      <Badge variant="emerald">
+                        Ativa ({demoStatus.dias_restantes ?? 0}d restantes)
+                      </Badge>
+                    )
+                  ) : (
+                    <Badge variant="neutral">Não inicializada</Badge>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={loadDemoStatus}
+                    disabled={loadingDemo}
+                    className="p-2 rounded-xl text-slate-400 hover:text-white bg-white/[0.04] border border-white/[0.08] transition-colors"
+                    title="Atualizar status da conta demo"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingDemo ? 'animate-spin' : ''}`} />
+                  </button>
+                </div>
+              </div>
+
+              {demoStatus?.existe ? (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.08] space-y-1">
+                      <span className="text-[11px] text-slate-400 uppercase font-semibold">
+                        E-mail do Dono (Acesso Completo)
+                      </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-mono text-white truncate">
+                          {demoStatus.email_acesso || 'demo@estroque.com.br'}
+                        </span>
+                        {demoStatus.email_acesso && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopiarTexto(demoStatus.email_acesso!, 'E-mail')}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors"
+                            title="Copiar e-mail"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      {demoStatus.gerente_email && (
+                        <div className="text-[11px] text-slate-500">
+                          Gerente Filial: <span className="font-mono text-slate-300">{demoStatus.gerente_email}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.08] space-y-1">
+                      <span className="text-[11px] text-slate-400 uppercase font-semibold">
+                        Senha & Validade
+                      </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-mono text-amber-300 truncate">
+                          {ultimaSenhaDemo ? ultimaSenhaDemo : 'Configurada (padrão Demo@1234 ou customizada)'}
+                        </span>
+                        {ultimaSenhaDemo && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopiarTexto(ultimaSenhaDemo, 'Senha')}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors"
+                            title="Copiar senha"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                        <Clock className="w-3 h-3 text-amber-400" />
+                        <span>
+                          {demoStatus.expira_em
+                            ? `Expira em ${new Date(demoStatus.expira_em).toLocaleString('pt-BR')}`
+                            : 'Sem expiração definida'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Contadores do ambiente carregado */}
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+                    {[
+                      { label: 'Lojas', val: demoStatus.total_lojas },
+                      { label: 'Produtos', val: demoStatus.total_produtos },
+                      { label: 'Serviços', val: demoStatus.total_servicos },
+                      { label: 'Clientes', val: demoStatus.total_clientes },
+                      { label: 'Vendas', val: demoStatus.total_vendas },
+                      { label: 'Orçamentos', val: demoStatus.total_orcamentos },
+                    ].map((stat) => (
+                      <div
+                        key={stat.label}
+                        className="p-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06] text-center"
+                      >
+                        <div className="text-lg font-bold text-white">{stat.val}</div>
+                        <div className="text-[10px] uppercase tracking-wider text-slate-400">{stat.label}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                    <span className="text-[11px] text-slate-400">
+                      Esta conta é isolada das métricas reais (MRR, GMV e total de clientes pagantes).
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopiarConviteDemo}
+                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition-colors"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>Copiar Convite p/ Cliente</span>
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="p-6 text-center rounded-xl border border-dashed border-white/[0.12] bg-white/[0.01]">
+                  <Sparkles className="w-8 h-8 text-amber-400 mx-auto mb-2" />
+                  <h3 className="text-sm font-bold text-white">Nenhuma Conta Demo criada ainda</h3>
+                  <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
+                    Escolha um segmento abaixo (todos já incluem Prestação de Serviços) e clique em{' '}
+                    <strong className="text-white">Criar Conta Demo</strong> para gerar o acesso pronto para seus clientes.
+                  </p>
+                </div>
+              )}
+            </BentoCard>
+
+            {/* Card Controle Rápido de Validade (sem resetar dados) */}
+            <BentoCard className="p-5 flex flex-col justify-between space-y-4">
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <CalendarClock className="w-4 h-4 text-amber-400" />
+                  <h3 className="text-sm font-bold text-white">Prazo de Avaliação</h3>
+                </div>
+                <p className="text-xs text-slate-400">
+                  Ajuste o vencimento da demonstração atual sem apagar os testes feitos pelo cliente.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {[7, 14, 30].map((dias) => (
+                  <button
+                    key={dias}
+                    type="button"
+                    disabled={!demoStatus?.existe || updatingValidadeDemo}
+                    onClick={() => handleAtualizarValidadeDemo(dias)}
+                    className="px-3 py-2.5 rounded-xl text-xs font-semibold bg-white/[0.04] hover:bg-emerald-500/15 text-slate-200 hover:text-emerald-300 border border-white/[0.08] hover:border-emerald-500/30 transition-colors disabled:opacity-40"
+                  >
+                    + {dias} dias
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={!demoStatus?.existe || updatingValidadeDemo}
+                  onClick={() => handleAtualizarValidadeDemo(0)}
+                  className="px-3 py-2.5 rounded-xl text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/20 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40"
+                >
+                  <Ban className="w-3.5 h-3.5" />
+                  <span>Encerrar agora</span>
+                </button>
+              </div>
+
+              <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.06] text-[11px] text-slate-400">
+                Quando o prazo vence, o login e as sessões ativas exibem aviso comercial solicitando ativação do plano.
+              </div>
+            </BentoCard>
+          </div>
+
+          {/* Card Provisionar / Resetar Ambiente por Segmento */}
+          <BentoCard className="p-5">
+            <form onSubmit={handleResetarDemo} className="space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
+                <div>
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <RotateCcw className="w-4 h-4 text-amber-400" />
+                    <span>{demoStatus?.existe ? 'Resetar & Reabastecer Ambiente Demo' : 'Provisionar Conta Demo'}</span>
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Todos os segmentos já vêm com 2 lojas, estoque (incluindo crítico e ruptura), grade, vendas, financeiro, orçamentos e{' '}
+                    <strong className="text-emerald-400">Prestação de Serviços</strong>.
+                  </p>
+                </div>
+              </div>
+
+              {/* Seletor de Segmento */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {(demoStatus?.segmentos_disponiveis || []).map((seg) => {
+                  const selected = demoSegmento === seg.chave;
+                  return (
+                    <button
+                      type="button"
+                      key={seg.chave}
+                      onClick={() => setDemoSegmento(seg.chave as DemoSegmentoKey)}
+                      className={`p-4 rounded-2xl border text-left transition-all flex flex-col justify-between gap-3 ${
+                        selected
+                          ? 'bg-amber-500/10 border-amber-400/60 shadow-lg shadow-amber-500/10'
+                          : 'bg-white/[0.02] border-white/[0.08] hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <span className="text-sm font-bold text-white">{seg.nome}</span>
+                          {selected && <CheckCircle2 className="w-4 h-4 text-amber-400 flex-shrink-0" />}
+                        </div>
+                        <p className="text-xs text-slate-400 leading-relaxed">{seg.descricao}</p>
+                      </div>
+
+                      <div className="space-y-1.5 pt-2 border-t border-white/[0.06] w-full">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-400 flex items-center gap-1">
+                            <Package className="w-3 h-3 text-purple-400" />
+                            {seg.qtd_produtos_base} produtos/variações
+                          </span>
+                          <span className="text-emerald-400 font-semibold flex items-center gap-1">
+                            <Wrench className="w-3 h-3" />
+                            {seg.qtd_servicos} serviços
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Parâmetros de Validade & Acesso */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                    Validade Inicial (dias)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    {[7, 14, 30].map((d) => (
+                      <button
+                        type="button"
+                        key={d}
+                        onClick={() => setDemoDiasValidade(d)}
+                        className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                          demoDiasValidade === d
+                            ? 'bg-amber-500/20 text-amber-300 border-amber-400/50'
+                            : 'bg-white/[0.04] text-slate-400 border-white/[0.08] hover:text-white'
+                        }`}
+                      >
+                        {d}d
+                      </button>
+                    ))}
+                    <input
+                      type="number"
+                      min={1}
+                      max={90}
+                      value={demoDiasValidade}
+                      onChange={(e) => setDemoDiasValidade(Math.min(90, Math.max(1, parseInt(e.target.value) || 7)))}
+                      className="w-20 px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.12] text-xs text-white focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                    E-mail de Acesso (opcional)
+                  </label>
+                  <input
+                    type="email"
+                    value={demoEmailInput}
+                    onChange={(e) => setDemoEmailInput(e.target.value)}
+                    placeholder="demo@estroque.com.br"
+                    className="w-full px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.12] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                    Nova Senha (opcional, mín. 6 chars)
+                  </label>
+                  <input
+                    type="text"
+                    value={demoSenhaInput}
+                    onChange={(e) => setDemoSenhaInput(e.target.value)}
+                    placeholder={demoStatus?.existe ? 'Manter senha atual' : 'Padrão: Demo@1234'}
+                    className="w-full px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.12] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2 border-t border-white/[0.08]">
+                <button
+                  type="submit"
+                  disabled={resettingDemo}
+                  className="px-5 py-2.5 rounded-xl text-xs font-bold text-black bg-amber-400 hover:bg-amber-300 disabled:opacity-50 transition-colors flex items-center gap-2 shadow-lg shadow-amber-400/20"
+                >
+                  {resettingDemo ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      <span>Provisionando Ambiente...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4" />
+                      <span>
+                        {demoStatus?.existe ? 'Resetar e Recriar Dados Demo' : 'Criar Conta Demo Agora'}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </BentoCard>
         </div>
       )}

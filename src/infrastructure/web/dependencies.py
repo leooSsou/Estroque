@@ -5,7 +5,12 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from src.domain.entities.usuario import Usuario
+from src.domain.exceptions.business import (
+    TenantDemoExpiradoException,
+    TenantSuspensoException,
+)
 from src.infrastructure.database.repositorios_concrete import (
+    RepositorioTenantSQLAlchemy,
     RepositorioUsuarioSQLAlchemy,
 )
 from src.infrastructure.database.session import get_db
@@ -76,5 +81,19 @@ def get_current_user(
             detail="Usuário não encontrado ou inativo.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    if usuario.role != "ADMIN_SAAS":
+        tenant_repo = RepositorioTenantSQLAlchemy(db)
+        tenant = tenant_repo.obter_por_id(tenant_id)
+        if tenant and not tenant.ativo:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=str(TenantSuspensoException(tenant.nome_fantasia)),
+            )
+        if tenant and tenant.is_demo_expirado:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=str(TenantDemoExpiradoException(tenant.nome_fantasia)),
+            )
 
     return usuario

@@ -16,6 +16,7 @@ import {
   PanelLeftOpen,
   Building2,
   Sliders,
+  Sparkles,
   Store,
   ChevronDown,
   X,
@@ -59,6 +60,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { to: '/admin', tab: 'geral', label: 'Dashboard Global', icon: LayoutDashboard },
     { to: '/admin?tab=tenants', tab: 'tenants', label: 'Inquilinos (Tenants)', icon: Building2 },
     { to: '/admin?tab=planos', tab: 'planos', label: 'Planos & Limites', icon: Sliders },
+    { to: '/admin?tab=demo', tab: 'demo', label: 'Conta Demo', icon: Sparkles },
   ];
 
   // Módulos operacionais de loja

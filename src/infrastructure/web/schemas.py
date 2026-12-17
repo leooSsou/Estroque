@@ -78,6 +78,10 @@ class UserResponse(BaseModel):
     loja_atribuida_id: UUID | None = None
     plano: str | None = None
     modulos_ativos: dict[str, bool] = Field(default_factory=dict)
+    is_demo: bool = False
+    demo_segmento: str | None = None
+    demo_expira_em: datetime | None = None
+    demo_dias_restantes: int | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -661,6 +665,10 @@ class TenantAdminResponse(BaseModel):
     total_vendas_qtd: int = 0
     modulos_customizados: dict[str, bool] = Field(default_factory=dict)
     modulos_ativos: dict[str, bool] = Field(default_factory=dict)
+    is_demo: bool = False
+    demo_segmento: str | None = None
+    demo_expira_em: datetime | None = None
+    demo_dias_restantes: int | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -684,6 +692,7 @@ class PlataformaDashboardResponse(BaseModel):
     mrr_estimado: float
     gmv_total: float
     total_vendas: int
+    tenants_demo: int = 0
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -725,6 +734,10 @@ class TenantDetalhesCompletosResponse(BaseModel):
     usuarios: list[TenantUsuarioResumoResponse] = Field(default_factory=list)
     modulos_customizados: dict[str, bool] = Field(default_factory=dict)
     modulos: list[ModuloDetalheResponse] = Field(default_factory=list)
+    is_demo: bool = False
+    demo_segmento: str | None = None
+    demo_expira_em: datetime | None = None
+    demo_dias_restantes: int | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -937,6 +950,56 @@ class ConverterOrcamentoResponse(BaseModel):
     mensagem: str
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class DemoSegmentoInfoResponse(BaseModel):
+    chave: str
+    nome: str
+    nome_fantasia: str
+    descricao: str
+    destaques: list[str] = Field(default_factory=list)
+    qtd_produtos_base: int = 0
+    qtd_servicos: int = 0
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DemoContaStatusResponse(BaseModel):
+    existe: bool
+    tenant_id: UUID | None = None
+    nome_fantasia: str | None = None
+    ativo: bool = False
+    email_acesso: str | None = None
+    gerente_email: str | None = None
+    segmento: str | None = None
+    expira_em: datetime | None = None
+    dias_restantes: int | None = None
+    expirada: bool = False
+    total_lojas: int = 0
+    total_produtos: int = 0
+    total_servicos: int = 0
+    total_clientes: int = 0
+    total_vendas: int = 0
+    total_orcamentos: int = 0
+    segmentos_disponiveis: list[DemoSegmentoInfoResponse] = Field(default_factory=list)
+    senha_definida: str | None = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ResetarDemoRequest(BaseModel):
+    segmento: str = Field(
+        default="MODA_VAREJO",
+        pattern="^(MODA_VAREJO|ELETRONICOS|MERCADINHO|moda_varejo|eletronicos|mercadinho)$",
+        description="Segmento comercial pré-carregado na conta demonstrativa.",
+    )
+    dias_validade: int = Field(default=7, ge=1, le=90, description="Validade da conta demo em dias (1 a 90).")
+    email_acesso: EmailStr | None = Field(default=None, description="E-mail de acesso (opcional; padrão demo@estroque.com.br).")
+    senha_acesso: str | None = Field(default=None, min_length=6, max_length=100, description="Senha de acesso (opcional).")
+
+
+class AtualizarValidadeDemoRequest(BaseModel):
+    dias_validade: int = Field(..., ge=0, le=90, description="Novo prazo em dias (0 encerra imediatamente).")
 
 
 

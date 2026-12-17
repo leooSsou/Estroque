@@ -40,6 +40,8 @@ import {
   ConverterOrcamentoPayload,
   ConverterOrcamentoResponse,
   StatusOrcamento,
+  DemoContaStatus,
+  ResetarDemoPayload,
 } from '../types';
 import { storage } from './storage';
 
@@ -1043,10 +1045,16 @@ class ApiClient {
         method: 'POST',
         body: JSON.stringify({ loja_id: activeId, fundo_inicial: fundoInicial }),
       });
+      if (res.isBackend && res.error) {
+        throw new Error(res.error);
+      }
       if (res.data) {
         storage.setCaixaTurno(res.data);
         return res.data;
       }
+    }
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error('Falha de comunicação com o servidor. A operação não foi salva. Tente novamente.');
     }
     return storage.abrirCaixa(fundoInicial);
   }
@@ -1065,10 +1073,16 @@ class ApiClient {
           loja_id: activeId,
         }),
       });
+      if (res.isBackend && res.error) {
+        throw new Error(res.error);
+      }
       if (res.data) {
         storage.registrarSangria(valor, motivo);
         return res.data;
       }
+    }
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error('Falha de comunicação com o servidor. A operação não foi salva. Tente novamente.');
     }
     return storage.registrarSangria(valor, motivo);
   }
@@ -1087,10 +1101,16 @@ class ApiClient {
           loja_id: activeId,
         }),
       });
+      if (res.isBackend && res.error) {
+        throw new Error(res.error);
+      }
       if (res.data) {
         storage.registrarSuprimento(valor, motivo);
         return res.data;
       }
+    }
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error('Falha de comunicação com o servidor. A operação não foi salva. Tente novamente.');
     }
     return storage.registrarSuprimento(valor, motivo);
   }
@@ -1112,10 +1132,16 @@ class ApiClient {
           observacao,
         }),
       });
+      if (res.isBackend && res.error) {
+        throw new Error(res.error);
+      }
       if (res.data) {
         storage.fecharCaixa(saldoInformado, observacao);
         return res.data;
       }
+    }
+    if (this.isAuthenticatedRealSession()) {
+      throw new Error('Falha de comunicação com o servidor. A operação não foi salva. Tente novamente.');
     }
     return storage.fecharCaixa(saldoInformado, observacao);
   }
@@ -1371,6 +1397,33 @@ class ApiClient {
     if (res.data) return res.data;
     if (res.isBackend && res.error) throw new Error(res.error);
     return { mensagem: 'Senha redefinida com sucesso (modo demonstração).' };
+  }
+
+  async getAdminDemoStatus(): Promise<DemoContaStatus> {
+    const res = await this.request<DemoContaStatus>('/admin/demo');
+    if (res.data) return res.data;
+    if (res.isBackend && res.error) throw new Error(res.error);
+    throw new Error('Falha ao consultar status da conta demonstrativa');
+  }
+
+  async resetarAdminDemo(payload: ResetarDemoPayload): Promise<DemoContaStatus> {
+    const res = await this.request<DemoContaStatus>('/admin/demo/resetar', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (res.data) return res.data;
+    if (res.isBackend && res.error) throw new Error(res.error);
+    throw new Error('Falha ao criar/resetar conta demonstrativa');
+  }
+
+  async atualizarValidadeAdminDemo(diasValidade: number): Promise<DemoContaStatus> {
+    const res = await this.request<DemoContaStatus>('/admin/demo/validade', {
+      method: 'PATCH',
+      body: JSON.stringify({ dias_validade: diasValidade }),
+    });
+    if (res.data) return res.data;
+    if (res.isBackend && res.error) throw new Error(res.error);
+    throw new Error('Falha ao atualizar validade da conta demonstrativa');
   }
 
   // --- ORÇAMENTOS & PROPOSTAS ---

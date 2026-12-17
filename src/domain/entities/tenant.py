@@ -1,3 +1,4 @@
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -7,6 +8,7 @@ from src.domain.constants.modulos import CATALOGO_MODULOS
 from src.domain.utils.validation import validar_cnpj
 
 PLANOS_PERMITIDOS = {"STARTER", "PRO", "ENTERPRISE"}
+SEGMENTOS_DEMO_PERMITIDOS = {"MODA_VAREJO", "ELETRONICOS", "MERCADINHO"}
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,9 @@ class Tenant:
     limite_lojas: int = 5
     limite_usuarios: int = 10
     modulos_customizados: dict[str, bool] = field(default_factory=dict)
+    is_demo: bool = False
+    demo_segmento: str | None = None
+    demo_expira_em: datetime | None = None
 
     def __post_init__(self) -> None:
         # Validação de tipos iniciais
@@ -67,5 +72,49 @@ class Tenant:
                 raise ValueError(f"Módulo '{k}' inválido. Módulos válidos: {', '.join(sorted(CATALOGO_MODULOS.keys()))}.")
             if not isinstance(v, bool):
                 raise ValueError(f"O valor para o módulo '{k}' deve ser um booleano.")
+
+        if not isinstance(self.is_demo, bool):
+            raise ValueError("O campo is_demo deve ser um booleano.")
+
+        if self.demo_segmento is not None:
+            if not isinstance(self.demo_segmento, str):
+                raise ValueError("O segmento demo deve ser uma string.")
+            seg_limpo = self.demo_segmento.strip().upper()
+            if not seg_limpo:
+                object.__setattr__(self, "demo_segmento", None)
+            else:
+                if seg_limpo not in SEGMENTOS_DEMO_PERMITIDOS:
+                    raise ValueError(
+                        f"Segmento demo inválido. Permitidos: {', '.join(sorted(SEGMENTOS_DEMO_PERMITIDOS))}."
+                    )
+                object.__setattr__(self, "demo_segmento", seg_limpo)
+
+        if self.demo_expira_em is not None and not isinstance(self.demo_expira_em, datetime):
+            raise ValueError("O campo demo_expira_em deve ser um datetime.")
+
+    @property
+    def is_demo_expirado(self) -> bool:
+        if not self.is_demo or self.demo_expira_em is None:
+            return False
+        expira_utc = (
+            self.demo_expira_em
+            if self.demo_expira_em.tzinfo is not None
+            else self.demo_expira_em.replace(tzinfo=timezone.utc)
+        )
+        return datetime.now(timezone.utc) >= expira_utc
+
+    @property
+    def dias_restantes_demo(self) -> int | None:
+        if not self.is_demo or self.demo_expira_em is None:
+            return None
+        expira_utc = (
+            self.demo_expira_em
+            if self.demo_expira_em.tzinfo is not None
+            else self.demo_expira_em.replace(tzinfo=timezone.utc)
+        )
+        restante = (expira_utc - datetime.now(timezone.utc)).total_seconds()
+        if restante <= 0:
+            return 0
+        return math.ceil(restante / 86400)
 
 
