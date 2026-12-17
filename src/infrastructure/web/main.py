@@ -249,7 +249,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-@app.get("/health", tags=["Monitoramento"])
+@app.api_route("/health", methods=["GET", "HEAD"], tags=["Monitoramento"])
 def health_check() -> dict[str, str]:
     """
     Endpoint simples de monitoramento para verificar se a API está online.

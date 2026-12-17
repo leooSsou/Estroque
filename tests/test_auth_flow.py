@@ -123,3 +123,13 @@ def test_fluxo_autenticacao_completo(client: TestClient):
     assert res_rec.json()["tipo"] == "RECEITA"
     assert res_rec.json()["valor"] == 200.0
 
+
+def test_health_aceita_get_e_head(client: TestClient):
+    res_get = client.get("/health")
+    assert res_get.status_code == 200
+    assert res_get.json()["status"] == "healthy"
+
+    res_head = client.head("/health")
+    assert res_head.status_code == 200
+
+
