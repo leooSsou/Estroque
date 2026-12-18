@@ -160,9 +160,26 @@ class ApiClient {
     );
   }
 
+  private isLocalOfflinePreviewAllowed(): boolean {
+    if (typeof window === 'undefined') {
+      return true;
+    }
+    const isDev = Boolean((import.meta as { env?: { DEV?: boolean } }).env?.DEV);
+    const host = window.location?.hostname || '';
+    return isDev && (host === 'localhost' || host === '127.0.0.1');
+  }
+
+  warmUp(): void {
+    if (typeof window === 'undefined' || typeof fetch === 'undefined') {
+      return;
+    }
+    fetch(`${API_BASE_URL}/health`, { method: 'GET' }).catch(() => {});
+  }
+
   private async request<T>(
     endpoint: string,
-    options: RequestInit = {}
+    options: RequestInit = {},
+    timeoutMs: number = 30000
   ): Promise<{ data: T | null; error: string | null; isBackend: boolean }> {
     const isFormData = options.body instanceof FormData;
     const headers: Record<string, string> = {
@@ -176,7 +193,7 @@ class ApiClient {
 
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 30000);
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
       const res = await fetch(`${API_BASE_URL}${endpoint}`, {
         ...options,
@@ -227,17 +244,21 @@ class ApiClient {
       nome_fantasia: string;
       dono_id: string;
       dono_email: string;
-    }>('/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        nome_fantasia: dados.nome_fantasia,
-        razao_social: dados.razao_social,
-        cnpj: dados.cnpj,
-        dono_nome: dados.dono_nome,
-        dono_email: dados.dono_email,
-        dono_senha: dados.dono_senha,
-      }),
-    });
+    }>(
+      '/auth/register',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          nome_fantasia: dados.nome_fantasia,
+          razao_social: dados.razao_social,
+          cnpj: dados.cnpj,
+          dono_nome: dados.dono_nome,
+          dono_email: dados.dono_email,
+          dono_senha: dados.dono_senha,
+        }),
+      },
+      65000
+    );
 
     if (res.error) {
       if (res.error === 'BACKEND_OFFLINE') {
@@ -262,10 +283,14 @@ class ApiClient {
   }
 
   async login(email: string, senha: string): Promise<{ user: User; token: string }> {
-    const res = await this.request<{ access_token: string }>('/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email, senha }),
-    });
+    const res = await this.request<{ access_token: string }>(
+      '/auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email, senha }),
+      },
+      65000
+    );
 
     if (res.data?.access_token) {
       this.setToken(res.data.access_token);
@@ -275,29 +300,33 @@ class ApiClient {
 
     if (res.error) {
       if (res.error === 'BACKEND_OFFLINE') {
-        // Fallback para demonstração e testes visuais de UI quando o backend local não estiver iniciado
-        const cleanEmail = email.trim().toLowerCase();
-        if (
-          (cleanEmail === 'dono@estroque.com.br' && senha === 'senha123') ||
-          (cleanEmail === 'admin@estroque.app' && senha === 'admin123')
-        ) {
-          const isSuperAdmin = cleanEmail === 'admin@estroque.app';
-          const mockUser: User = {
-            id: isSuperAdmin ? '44444444-4444-4444-4444-444444444444' : '33333333-3333-3333-3333-333333333333',
-            nome: isSuperAdmin ? 'Administrador Demo' : 'Dono Demo',
-            email: cleanEmail,
-            role: isSuperAdmin ? 'ADMIN_SAAS' : 'DONO',
-            tenant_id: '00000000-0000-0000-0000-000000000001',
-          };
-          const mockToken = 'mock-demo-token-preview-estroque';
-          this.setToken(mockToken);
-          storage.setUser(mockUser);
-          if (storage.getLojas().length === 0) {
-            storage.seedDemoData();
+        if (this.isLocalOfflinePreviewAllowed()) {
+          // Fallback restrito apenas ao modo dev local / testes quando o backend não estiver iniciado
+          const cleanEmail = email.trim().toLowerCase();
+          if (
+            (cleanEmail === 'dono@estroque.com.br' && senha === 'senha123') ||
+            (cleanEmail === 'admin@estroque.app' && senha === 'admin123')
+          ) {
+            const isSuperAdmin = cleanEmail === 'admin@estroque.app';
+            const mockUser: User = {
+              id: isSuperAdmin ? '44444444-4444-4444-4444-444444444444' : '33333333-3333-3333-3333-333333333333',
+              nome: isSuperAdmin ? 'Administrador Demo' : 'Dono Demo',
+              email: cleanEmail,
+              role: isSuperAdmin ? 'ADMIN_SAAS' : 'DONO',
+              tenant_id: '00000000-0000-0000-0000-000000000001',
+            };
+            const mockToken = 'mock-demo-token-preview-estroque';
+            this.setToken(mockToken);
+            storage.setUser(mockUser);
+            if (storage.getLojas().length === 0) {
+              storage.seedDemoData();
+            }
+            return { user: mockUser, token: mockToken };
           }
-          return { user: mockUser, token: mockToken };
         }
-        throw new Error('Não foi possível conectar ao servidor. Verifique sua conexão ou se a API está online.');
+        throw new Error(
+          'O servidor está iniciando ou temporariamente indisponível. Aguarde alguns segundos e tente novamente.'
+        );
       }
       throw new Error(res.error);
     }
@@ -312,7 +341,7 @@ class ApiClient {
       throw new Error('Sessão expirada. Faça login novamente.');
     }
 
-    const res = await this.request<User>('/auth/me');
+    const res = await this.request<User>('/auth/me', {}, 45000);
     if (res.data) {
       storage.setUser(res.data);
       return res.data;
