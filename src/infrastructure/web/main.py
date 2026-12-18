@@ -129,10 +129,29 @@ def auto_heal_schema() -> None:
         print(f"Aviso DDL auto-heal: {e}")
 
 
+def _banco_esta_na_revisao_head(alembic_cfg: object) -> bool:
+    """Verifica rapidamente se alembic_version já está na revisão head."""
+    try:
+        from alembic.script import ScriptDirectory
+        from sqlalchemy import text
+
+        from src.infrastructure.database.session import engine
+
+        head_rev = ScriptDirectory.from_config(alembic_cfg).get_current_head()  # type: ignore[arg-type]
+        if not head_rev:
+            return False
+        with engine.connect() as conn:
+            row = conn.execute(text("SELECT version_num FROM alembic_version LIMIT 1")).fetchone()
+            return row is not None and row[0] == head_rev
+    except Exception:
+        return False
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Executa migrações do Alembic primeiro, auto-heal do schema em seguida e seed automaticamente
+    # Executa migrações do Alembic, auto-heal e seed apenas quando necessário para agilizar o cold start.
     if os.getenv("TESTING") != "True":
+        ja_na_head = False
         try:
             from pathlib import Path
 
@@ -142,18 +161,25 @@ async def lifespan(app: FastAPI):
             root_dir = Path(__file__).resolve().parents[3]
             ini_path = root_dir / "alembic.ini"
             alembic_cfg = Config(str(ini_path))
-            try:
-                command.upgrade(alembic_cfg, "head")
-            except Exception as upgrade_err:
-                print(f"Aviso upgrade alembic: {upgrade_err}")
+            ja_na_head = _banco_esta_na_revisao_head(alembic_cfg)
+            if not ja_na_head:
                 try:
-                    command.stamp(alembic_cfg, "head")
-                except Exception:
-                    pass
+                    command.upgrade(alembic_cfg, "head")
+                except Exception as upgrade_err:
+                    print(f"Aviso upgrade alembic: {upgrade_err}")
+                    try:
+                        command.stamp(alembic_cfg, "head")
+                    except Exception:
+                        pass
+            else:
+                print("• Alembic já na revisão head: pulando upgrade no startup.")
         except Exception as exc:
             print(f"Aviso inicializacao alembic: {exc}")
 
-        auto_heal_schema()
+        from src.infrastructure.database.session import engine
+
+        if engine.dialect.name == "sqlite" or not ja_na_head:
+            auto_heal_schema()
 
         try:
             from src.infrastructure.database.seed import seed
